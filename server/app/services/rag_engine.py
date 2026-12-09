@@ -1,4 +1,4 @@
-
+import os
 from typing import List, Tuple
 
 import ollama
@@ -6,8 +6,10 @@ import ollama
 from app.schemas import SourceChunk
 from app.services.vector_db import search_pdf_chunks
 
-
+OLLAMA_HOST = os.getenv("OLLAMA_HOST", "http://docker.internal")
+ollama_client = ollama.Client(host=OLLAMA_HOST)
 OLLAMA_MODEL = "llama3.1:8b"
+
 
 FALLBACK_ANSWER = (
     "The provided documents do not contain sufficient information "
@@ -85,17 +87,11 @@ Use the following retrieved PDF content as reference data.
 Answer the question using only the context.
 """
 
-    response = ollama.chat(
+    response = ollama_client.chat(
         model=OLLAMA_MODEL,
         messages=[
-            {
-                "role": "system",
-                "content": SYSTEM_PROMPT
-            },
-            {
-                "role": "user",
-                "content": user_prompt
-            }
+            {"role": "system", "content": SYSTEM_PROMPT},
+            {"role": "user", "content": user_prompt},
         ],
         options={
             "temperature": 0,

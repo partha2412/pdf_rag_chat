@@ -2,12 +2,17 @@ FROM python:3.12-slim
 
 WORKDIR /app
 
-# Install dependencies
+# Reuses your existing cached pip layer
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-# Copy backend code
+# Install system libraries required by OpenCV (cv2)
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    libgl1 \
+    libglib2.0-0 \
+    libxcb1 \
+    && rm -rf /var/lib/apt/lists/*
+
 COPY . .
 
-# Run Uvicorn on port 8000 inside the container
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
