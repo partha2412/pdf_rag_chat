@@ -42,11 +42,16 @@ async def save_message(
     })
 
 
-async def get_chat_history(session_id: str, limit: int = 50) -> List[Dict[str, Any]]:
-    """Fetches chronological messages for a specific chat session."""
+async def get_chat_history(session_id: str) -> List[Dict[str, Any]]:
     collection = db[_get_collection_name(session_id)]
-    cursor = collection.find({}, {"_id": 0}).sort("timestamp", 1)
-    return await cursor.to_list(length=limit)
+
+    cursor = collection.find(
+        {},
+        {"_id": 0}
+    ).sort("timestamp", 1)
+
+    return await cursor.to_list(length=None)
+
 
 
 async def list_chat_sessions() -> List[Dict[str, str]]:

@@ -1,4 +1,3 @@
-
 import React, { useEffect, useRef, useState } from "react";
 import type { Message } from "../types/chat";
 import { uploadPDF } from "../service/api";
@@ -57,7 +56,10 @@ export const Chat: React.FC<ChatProps> = ({
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const idCounter = useRef(0);
 
-  const getNextId = () => `message-${Date.now()}-${++idCounter.current}`;
+  const getNextId = () => {
+    idCounter.current += 1;
+    return `message-${idCounter.current}`;
+  };
 
   const showToast = (message: string, type: "success" | "error") => {
     setToast({ message, type });
@@ -90,7 +92,7 @@ export const Chat: React.FC<ChatProps> = ({
   }, []);
 
   const handlePDFUpload = async (
-    event: React.ChangeEvent<HTMLInputElement>
+    event: React.ChangeEvent<HTMLInputElement>,
   ) => {
     const file = event.target.files?.[0];
     if (!file) return;
@@ -108,7 +110,7 @@ export const Chat: React.FC<ChatProps> = ({
     } catch (error) {
       showToast(
         error instanceof Error ? error.message : "PDF upload failed.",
-        "error"
+        "error",
       );
     } finally {
       setUploading(false);
@@ -174,9 +176,7 @@ export const Chat: React.FC<ChatProps> = ({
     }
   };
 
-  const handleKeyDown = (
-    event: React.KeyboardEvent<HTMLTextAreaElement>
-  ) => {
+  const handleKeyDown = (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.key === "Enter" && !event.shiftKey) {
       event.preventDefault();
       handleSend();
@@ -208,7 +208,13 @@ export const Chat: React.FC<ChatProps> = ({
               aria-label="Toggle sidebar"
               className="rounded-lg p-2 text-zinc-500 transition hover:bg-zinc-100 hover:text-zinc-900 dark:hover:bg-zinc-800 dark:hover:text-white"
             >
-              <svg viewBox="0 0 24 24" fill="none" className="h-5 w-5" stroke="currentColor" strokeWidth="1.7">
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                className="h-5 w-5"
+                stroke="currentColor"
+                strokeWidth="1.7"
+              >
                 <path d="M4 6h16M4 12h16M4 18h16" strokeLinecap="round" />
               </svg>
             </button>
@@ -251,8 +257,8 @@ export const Chat: React.FC<ChatProps> = ({
               </h2>
 
               <p className="mt-3 max-w-md text-sm leading-6 text-zinc-500">
-                Upload a document and ask questions. Get focused answers
-                based on your documents.
+                Upload a document and ask questions. Get focused answers based
+                on your documents.
               </p>
             </div>
 
@@ -292,7 +298,9 @@ export const Chat: React.FC<ChatProps> = ({
                     </div>
                   )}
 
-                  <div className={`min-w-0 ${isUser ? "max-w-[85%]" : "flex-1"}`}>
+                  <div
+                    className={`min-w-0 ${isUser ? "max-w-[85%]" : "flex-1"}`}
+                  >
                     <div
                       className={`whitespace-pre-wrap break-words text-sm leading-7 ${
                         isUser
@@ -303,32 +311,36 @@ export const Chat: React.FC<ChatProps> = ({
                       {message.content}
                     </div>
 
-                    {!isUser && message.sources && message.sources.length > 0 && (
-                      <div className="mt-4 rounded-xl border border-zinc-200 bg-white p-3 dark:border-zinc-800 dark:bg-zinc-900/50">
-                        <p className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
-                          Sources · {message.sources.length}
-                        </p>
+                    {!isUser &&
+                      message.sources &&
+                      message.sources.length > 0 && (
+                        <div className="mt-4 rounded-xl border border-zinc-200 bg-white p-3 dark:border-zinc-800 dark:bg-zinc-900/50">
+                          <p className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+                            Sources · {message.sources.length}
+                          </p>
 
-                        <div className="space-y-2">
-                          {message.sources.map((source, index) => (
-                            <div
-                              key={`${source.source ?? "source"}-${index}`}
-                              className="flex items-center justify-between gap-3 text-xs"
-                            >
-                              <span className="min-w-0 truncate text-zinc-600 dark:text-zinc-300">
-                                {source.source || `Document source ${index + 1}`}
-                                {source.page != null && ` · Page ${source.page}`}
-                              </span>
-                              {typeof source.score === "number" && (
-                                <span className="shrink-0 text-zinc-400">
-                                  {(source.score * 100).toFixed(0)}%
+                          <div className="space-y-2">
+                            {message.sources.map((source, index) => (
+                              <div
+                                key={`${source.source ?? "source"}-${index}`}
+                                className="flex items-center justify-between gap-3 text-xs"
+                              >
+                                <span className="min-w-0 truncate text-zinc-600 dark:text-zinc-300">
+                                  {source.source ||
+                                    `Document source ${index + 1}`}
+                                  {source.page != null &&
+                                    ` · Page ${source.page}`}
                                 </span>
-                              )}
-                            </div>
-                          ))}
+                                {typeof source.score === "number" && (
+                                  <span className="shrink-0 text-zinc-400">
+                                    {(source.score * 100).toFixed(0)}%
+                                  </span>
+                                )}
+                              </div>
+                            ))}
+                          </div>
                         </div>
-                      </div>
-                    )}
+                      )}
                   </div>
                 </article>
               );
@@ -366,9 +378,7 @@ export const Chat: React.FC<ChatProps> = ({
               value={input}
               onChange={(event) => setInput(event.target.value)}
               onKeyDown={handleKeyDown}
-              placeholder={
-                uploading ? "Uploading document..." : placeholder
-              }
+              placeholder={uploading ? "Uploading document..." : placeholder}
               disabled={uploading || isLoading}
               className="max-h-[150px] min-h-[42px] w-full resize-none bg-transparent px-3 py-2.5 text-sm leading-6 outline-none placeholder:text-zinc-400 disabled:opacity-50"
             />

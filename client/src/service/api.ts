@@ -11,7 +11,13 @@ async function handleResponse<T>(response: Response): Promise<T> {
   return response.json();
 }
 
-export const uploadPDF = async (file: File) => {
+export interface UploadResponse {
+  filename: string;
+  chunks_added: number;
+  message: string;
+}
+
+export const uploadPDF = async (file: File): Promise<UploadResponse> => {
   const formData = new FormData();
   formData.append("file", file);
 
@@ -20,7 +26,7 @@ export const uploadPDF = async (file: File) => {
     body: formData,
   });
 
-  return handleResponse(response);
+  return handleResponse<UploadResponse>(response);
 };
 
 export const createNewChat = async (): Promise<{ session_id: string }> => {
@@ -44,7 +50,7 @@ export const getChatSessions = async () => {
 
 export const getChatHistory = async (sessionId: string) => {
   const response = await fetch(
-    `${API_URL}/api/v1/chats/${encodeURIComponent(sessionId)}`
+    `${API_URL}/api/v1/chats/${encodeURIComponent(sessionId)}`,
   );
 
   return handleResponse<{
@@ -62,7 +68,7 @@ export const getChatHistory = async (sessionId: string) => {
 export const deleteChatSession = async (sessionId: string) => {
   const response = await fetch(
     `${API_URL}/api/v1/chats/${encodeURIComponent(sessionId)}`,
-    { method: "DELETE" }
+    { method: "DELETE" },
   );
 
   return handleResponse(response);
@@ -71,7 +77,7 @@ export const deleteChatSession = async (sessionId: string) => {
 export const askQuestion = async (
   query: string,
   sessionId: string,
-  top_k = 5
+  top_k = 5,
 ) => {
   const params = new URLSearchParams({
     query,
@@ -79,10 +85,9 @@ export const askQuestion = async (
     top_k: String(top_k),
   });
 
-  const response = await fetch(
-    `${API_URL}/api/v1/ask?${params.toString()}`,
-    { method: "POST" }
-  );
+  const response = await fetch(`${API_URL}/api/v1/ask?${params.toString()}`, {
+    method: "POST",
+  });
 
   return handleResponse<{
     query: string;

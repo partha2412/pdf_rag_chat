@@ -2,7 +2,7 @@ import shutil
 from pathlib import Path
 from typing import Optional
 from fastapi import APIRouter, UploadFile, File, HTTPException
-
+from starlette.concurrency import run_in_threadpool
 from app.schemas import QueryResponse, UploadResponse
 from app.services.pdf_to_text import extract_pdf_to_string
 from app.services.vector_db import store_pdf_chunks
@@ -77,35 +77,38 @@ async def remove_chat(session_id: str):
     return {"status": "deleted", "session_id": session_id}
 
 
+
 @router.post("/ask", response_model=QueryResponse)
 async def ask_question(
     query: str,
     session_id: Optional[str] = None,
     top_k: int = 5,
 ):
-    """Query ingested PDFs using conversation memory and store the turn in MongoDB."""
     if not query.strip():
         raise HTTPException(status_code=400, detail="Query cannot be empty.")
 
     active_session_id = session_id or create_session_id()
 
     try:
-        # 1. Fetch prior messages from this chat's MongoDB collection
-        past_messages = await get_chat_history(active_session_id, limit=10)
+        # 1. Fetch complete previous conversation
+        past_messages = await get_chat_history(active_session_id)
 
-        # 2. Generate answer grounded in PDF chunks + chat history
-        answer, sources = generate_answer(
-            query=query,
-            top_k=top_k,
-            chat_history=past_messages,
-        )
-
-        # 3. Save both user and assistant messages to this chat's MongoDB collection
+        # 2. Save current user message
         await save_message(
             session_id=active_session_id,
             role="user",
             content=query,
         )
+
+        # 3. Generate response using previous conversation
+        answer, sources = await run_in_threadpool(
+            generate_answer,
+            query,
+            top_k,
+            past_messages,
+        )
+
+        # 4. Save assistant response
         await save_message(
             session_id=active_session_id,
             role="assistant",
@@ -113,13 +116,15 @@ async def ask_question(
             sources=[s.model_dump() for s in sources],
         )
 
-        # Note: If your QueryResponse schema in app/schemas.py allows extra fields
-        # or has `session_id: Optional[str] = None`, include session_id in the return:
         return QueryResponse(
             query=query,
             answer=answer,
             sources=sources,
             session_id=active_session_id,
         )
+
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Error generating answer: {str(e)}")
+        raise HTTPException(
+            status_code=500,
+            detail=f"Error generating answer: {str(e)}",
+        )

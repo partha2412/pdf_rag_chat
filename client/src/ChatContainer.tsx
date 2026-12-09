@@ -1,3 +1,4 @@
+
 import { useEffect, useRef, useState } from "react";
 import Chat from "./components/Chat";
 import Sidebar from "./components/Sidebar";
@@ -18,12 +19,62 @@ const ChatContainer = () => {
   const [isInitializing, setIsInitializing] = useState(true);
 
   const initialized = useRef(false);
+  const activeSessionIdRef = useRef("");
 
   const activeSession = sessions.find(
-    (session) => session.id === activeSessionId,
+    (session) => session.id === activeSessionId
   );
 
-  // Load conversations from MongoDB
+  const setActiveSession = (id: string) => {
+    activeSessionIdRef.current = id;
+    setActiveSessionId(id);
+  };
+
+  // Load conversation history
+  const loadHistory = async (sessionId: string) => {
+    try {
+      const data = await getChatHistory(sessionId);
+
+      const messages: Message[] = data.messages.map((message, index) => ({
+        id: message.id || `${sessionId}-${index}`,
+        role: message.role,
+        content: message.content,
+        sources: message.sources,
+        timestamp: message.timestamp,
+      }));
+
+      setSessions((prev) =>
+        prev.map((session) =>
+          session.id === sessionId ? { ...session, messages } : session
+        )
+      );
+    } catch (error) {
+      console.error("Failed to load history:", error);
+    }
+  };
+
+  // Create conversation
+  const handleNewChat = async () => {
+    try {
+      const data = await createNewChat();
+
+      const newSession: ChatSession = {
+        id: data.session_id,
+        title: "New chat",
+        messages: [],
+        updatedAt: "Just now",
+      };
+
+      setSessions((prev) => [newSession, ...prev]);
+      setActiveSession(newSession.id);
+    } catch (error) {
+      console.error("Failed to create chat:", error);
+    }
+  };
+
+
+  
+  // Initialize conversations
   useEffect(() => {
     if (initialized.current) return;
     initialized.current = true;
@@ -41,22 +92,14 @@ const ChatContainer = () => {
 
         if (loadedSessions.length > 0) {
           setSessions(loadedSessions);
-          setActiveSessionId(loadedSessions[0].id);
+          setActiveSession(loadedSessions[0].id);
+
+          await loadHistory(loadedSessions[0].id);
         } else {
-          const data = await createNewChat();
-
-          const newSession: ChatSession = {
-            id: data.session_id,
-            title: "New chat",
-            messages: [],
-            updatedAt: "Just now",
-          };
-
-          setSessions([newSession]);
-          setActiveSessionId(newSession.id);
+          await handleNewChat();
         }
       } catch (error) {
-        console.error("Failed to load chats:", error);
+        console.error("Failed to initialize:", error);
       } finally {
         setIsInitializing(false);
       }
@@ -65,102 +108,64 @@ const ChatContainer = () => {
     initialize();
   }, []);
 
-  // Create a new backend conversation
-  const handleNewChat = async () => {
-    try {
-      const data = await createNewChat();
 
-      const newSession: ChatSession = {
-        id: data.session_id,
-        title: "New chat",
-        messages: [],
-        updatedAt: "Just now",
-      };
-
-      setSessions((prev) => [newSession, ...prev]);
-      setActiveSessionId(newSession.id);
-    } catch (error) {
-      console.error("Failed to create chat:", error);
-    }
+  // Select conversation
+  const handleSelectSession = async (sessionId: string) => {
+    setActiveSession(sessionId);
+    await loadHistory(sessionId);
   };
 
-  // Send message to the active backend conversation
+  // Send message
   const handleSend = async (message: string): Promise<string> => {
-    if (!activeSessionId) {
+    const sessionId = activeSessionIdRef.current;
+
+    if (!sessionId) {
       throw new Error("No active conversation");
     }
 
-    const data = await askQuestion(message, activeSessionId, 5);
-
+    const data = await askQuestion(message, sessionId, 5);
     return data.answer;
   };
 
-  // Load conversation history when selecting a chat
-  const handleSelectSession = async (sessionId: string) => {
-    setActiveSessionId(sessionId);
-
-    try {
-      const data = await getChatHistory(sessionId);
-
-      const messages: Message[] = data.messages.map((message, index) => ({
-        id: message.id || `${sessionId}-${index}`,
-        role: message.role,
-        content: message.content,
-        sources: message.sources,
-        timestamp: message.timestamp,
-      }));
-
-      setSessions((prev) =>
-        prev.map((session) =>
-          session.id === sessionId ? { ...session, messages } : session,
-        ),
-      );
-    } catch (error) {
-      console.error("Failed to load chat history:", error);
-    }
-  };
-
-  // Update frontend messages
+  // Update messages
   const handleMessagesChange = (updatedMessages: Message[]) => {
-    if (!activeSessionId) return;
+    const sessionId = activeSessionIdRef.current;
+    if (!sessionId) return;
 
     setSessions((prev) =>
       prev.map((session) => {
-        if (session.id !== activeSessionId) return session;
+        if (session.id !== sessionId) return session;
 
         const firstUserMessage = updatedMessages.find(
-          (message) => message.role === "user",
+          (message) => message.role === "user"
         );
-
-        const title =
-          session.title === "New chat" && firstUserMessage
-            ? firstUserMessage.content.slice(0, 32)
-            : session.title;
 
         return {
           ...session,
-          title,
+          title:
+            session.title === "New chat" && firstUserMessage
+              ? firstUserMessage.content.slice(0, 32)
+              : session.title,
           messages: updatedMessages,
           updatedAt: "Just now",
         };
-      }),
+      })
     );
   };
 
-  // Delete conversation from MongoDB
+  // Delete conversation
   const handleDeleteSession = async (id: string) => {
     try {
       await deleteChatSession(id);
 
       const remaining = sessions.filter((session) => session.id !== id);
-
       setSessions(remaining);
 
-      if (activeSessionId === id) {
+      if (activeSessionIdRef.current === id) {
         if (remaining.length > 0) {
           await handleSelectSession(remaining[0].id);
         } else {
-          setActiveSessionId("");
+          setActiveSession("");
           await handleNewChat();
         }
       }
@@ -169,35 +174,79 @@ const ChatContainer = () => {
     }
   };
 
+  // Keyboard shortcut: Ctrl/Cmd + B
+  useEffect(() => {
+    const handleShortcut = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "b") {
+        event.preventDefault();
+        setIsSidebarOpen((prev) => !prev);
+      }
+    };
+
+    window.addEventListener("keydown", handleShortcut);
+    return () => window.removeEventListener("keydown", handleShortcut);
+  }, []);
+
   if (isInitializing) {
     return (
-      <div className="h-screen flex items-center justify-center">
-        Loading conversations...
+      <div className="flex h-dvh items-center justify-center bg-[#fafafa] dark:bg-[#09090b]">
+        <div className="flex items-center gap-3 text-sm text-zinc-500">
+          <span className="h-4 w-4 animate-spin rounded-full border-2 border-zinc-300 border-t-zinc-900 dark:border-zinc-700 dark:border-t-white" />
+          Loading conversations...
+        </div>
       </div>
     );
   }
 
   if (!activeSession) {
     return (
-      <div className="h-screen flex items-center justify-center">
-        <button onClick={handleNewChat}>Start a new conversation</button>
+      <div className="flex h-dvh items-center justify-center bg-[#fafafa] dark:bg-[#09090b]">
+        <button
+          onClick={handleNewChat}
+          className="rounded-xl bg-zinc-900 px-5 py-3 text-sm font-medium text-white dark:bg-white dark:text-zinc-900"
+        >
+          Start a new conversation
+        </button>
       </div>
     );
   }
 
   return (
-    <div className="flex h-screen w-screen overflow-hidden bg-white dark:bg-zinc-950">
-      <Sidebar
-        sessions={sessions}
-        activeSessionId={activeSession.id}
-        isOpen={isSidebarOpen}
-        onCloseMobile={() => setIsSidebarOpen(false)}
-        onSelectSession={handleSelectSession}
-        onNewChat={handleNewChat}
-        onDeleteSession={handleDeleteSession}
-      />
+    <div className="flex h-dvh w-full overflow-hidden bg-[#fafafa] dark:bg-[#09090b]">
+      {/* Desktop sidebar: participates in flex layout */}
+      <div
+        className={`hidden h-full shrink-0 overflow-hidden transition-[width] duration-300 ease-in-out md:block ${
+          isSidebarOpen ? "w-[280px]" : "w-0"
+        }`}
+      >
+        {isSidebarOpen && (
+          <Sidebar
+            sessions={sessions}
+            activeSessionId={activeSession.id}
+            isOpen={true}
+            onCloseMobile={() => setIsSidebarOpen(false)}
+            onSelectSession={handleSelectSession}
+            onNewChat={handleNewChat}
+            onDeleteSession={handleDeleteSession}
+          />
+        )}
+      </div>
 
-      <main className="flex-1 h-full min-w-0">
+      {/* Mobile sidebar */}
+      <div className="md:hidden">
+        <Sidebar
+          sessions={sessions}
+          activeSessionId={activeSession.id}
+          isOpen={isSidebarOpen}
+          onCloseMobile={() => setIsSidebarOpen(false)}
+          onSelectSession={handleSelectSession}
+          onNewChat={handleNewChat}
+          onDeleteSession={handleDeleteSession}
+        />
+      </div>
+
+      {/* Main content */}
+      <main className="flex min-w-0 flex-1 flex-col overflow-hidden">
         <Chat
           title={activeSession.title}
           messages={activeSession.messages}
