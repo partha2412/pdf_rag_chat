@@ -1,0 +1,23 @@
+services:
+  backend:
+    build: ./server
+    ports:
+      - "8001:8000"  # Access on Windows at localhost:8001
+    volumes:
+      - ./server/app:/app/app      # Live-reload backend code changes
+      - ./server/data:/app/data    # Persist uploaded PDFs & vector DB
+    env_file:
+      - ./server/.env              # Optional: remove if you don't have a .env file
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+
+  frontend:
+    build: ./client
+    ports:
+      - "5173:5173"
+    volumes:
+      - ./client:/app
+      - /app/node_modules          # Prevents Windows node_modules from overwriting Linux ones
+    environment:
+      - VITE_API_URL=http://localhost:8001
+    depends_on:
+      - backend

@@ -1,0 +1,19 @@
+# Python & Virtual Environments
+venv/
+__pycache__/
+*.pyc
+
+# Node
+node_modules/
+dist/
+
+# Secrets & Environment Variables
+.env
+*.env
+
+# Local PDFs & Vector Database Data
+server/data/
+
+# OS / Editor
+.DS_Store
+.vscode/
