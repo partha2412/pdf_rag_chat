@@ -2,24 +2,44 @@ services:
   backend:
     build: ./server
     ports:
-      - "8001:8000"  # Access on Windows at localhost:8001
+      - "8001:8000"
     environment:
       - OLLAMA_HOST=http://host.docker.internal:11434
+      - MONGO_URI=mongodb://mongo:27017
     volumes:
-      - ./server/app:/app/app      # Live-reload backend code changes
-      - ./server/data:/app/data    # Persist uploaded PDFs & vector DB
+      - ./server/app:/app/app
+      - ./server/data:/app/data
     env_file:
-      - ./server/.env              # Optional: remove if you don't have a .env file
+      - ./server/.env
     command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+    depends_on:
+      mongo:
+        condition: service_healthy
 
   frontend:
     build: ./client
     ports:
-      - "5173:5173"
+      - "5174:5173"
     volumes:
       - ./client:/app
-      - /app/node_modules          # Prevents Windows node_modules from overwriting Linux ones
+      - /app/node_modules
     environment:
       - VITE_API_URL=http://localhost:8001
     depends_on:
       - backend
+
+  mongo:
+    image: mongo:7
+    restart: unless-stopped
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongo_data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--eval", "db.adminCommand('ping')"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+volumes:
+  mongo_data:

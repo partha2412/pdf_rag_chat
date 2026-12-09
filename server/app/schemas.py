@@ -24,3 +24,4 @@ class QueryResponse(BaseModel):
     query: str
     answer: str
     sources: List[SourceChunk]
+    session_id: Optional[str] = None

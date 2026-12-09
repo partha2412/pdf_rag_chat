@@ -1,32 +1,26 @@
 import os
-from typing import List, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 import ollama
 
 from app.schemas import SourceChunk
 from app.services.vector_db import search_pdf_chunks
 
-OLLAMA_HOST = os.getenv(
-    "OLLAMA_HOST",
-    "http://host.docker.internal:11434"
-)
-
+OLLAMA_HOST = os.getenv("OLLAMA_HOST", "http://docker.internal")
 ollama_client = ollama.Client(host=OLLAMA_HOST)
 OLLAMA_MODEL = "llama3.1:8b"
-
 
 FALLBACK_ANSWER = (
     "The provided documents do not contain sufficient information "
     "to answer this question."
 )
 
-
 SYSTEM_PROMPT = """
 You are an evidence-grounded PDF question-answering assistant.
 
 STRICT RULES:
 
-1. Use ONLY information explicitly supported by the supplied context.
+1. Use ONLY information explicitly supported by the supplied context and conversation history.
 2. Never use external knowledge, assumptions, speculation, or guesses.
 3. Every factual statement must be supported by the context.
 4. Examine all relevant chunks before answering.
@@ -53,7 +47,8 @@ Accuracy is more important than completeness.
 
 def generate_answer(
     query: str,
-    top_k: int = 5
+    top_k: int = 5,
+    chat_history: Optional[List[Dict[str, Any]]] = None,
 ) -> Tuple[str, List[SourceChunk]]:
 
     search_res = search_pdf_chunks(
@@ -77,6 +72,16 @@ def generate_answer(
         for item in retrieved
     ]
 
+    messages = [{"role": "system", "content": SYSTEM_PROMPT}]
+
+    # Feed previous conversation turns to the LLM
+    if chat_history:
+        for msg in chat_history[-10:]:
+            messages.append({
+                "role": msg["role"],
+                "content": msg["content"],
+            })
+
     user_prompt = f"""
 Use the following retrieved PDF content as reference data.
 
@@ -88,15 +93,13 @@ Use the following retrieved PDF content as reference data.
 {query}
 </QUESTION>
 
-Answer the question using only the context.
+Answer the question using only the context and conversation history.
 """
+    messages.append({"role": "user", "content": user_prompt})
 
     response = ollama_client.chat(
         model=OLLAMA_MODEL,
-        messages=[
-            {"role": "system", "content": SYSTEM_PROMPT},
-            {"role": "user", "content": user_prompt},
-        ],
+        messages=messages,
         options={
             "temperature": 0,
             "num_ctx": 4096,

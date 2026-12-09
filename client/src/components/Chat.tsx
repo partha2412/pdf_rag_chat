@@ -1,5 +1,5 @@
 
-import React, { useState, useRef, useEffect } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import type { Message } from "../types/chat";
 import { uploadPDF } from "../service/api";
 import { BsPaperclip } from "react-icons/bs";
@@ -19,14 +19,32 @@ type Toast = {
   type: "success" | "error";
 } | null;
 
+const suggestions = [
+  {
+    title: "Understand a concept",
+    description: "Explain complex topics in simple words.",
+    prompt: "Explain a complex concept simply.",
+  },
+  {
+    title: "Debug my code",
+    description: "Find errors and suggest improvements.",
+    prompt: "Help me debug a piece of code.",
+  },
+  {
+    title: "Analyze a document",
+    description: "Ask questions about your uploaded PDF.",
+    prompt: "Summarize the uploaded PDF.",
+  },
+];
+
 export const Chat: React.FC<ChatProps> = ({
   messages,
   onMessagesChange,
   onSendMessage,
   onNewChat,
   onToggleSidebar,
-  placeholder = "Ask anything...",
-  title = "Assistant",
+  placeholder = "Ask anything about your documents...",
+  title = "PDF Assistant",
 }) => {
   const [input, setInput] = useState("");
   const [isLoading, setIsLoading] = useState(false);
@@ -36,48 +54,57 @@ export const Chat: React.FC<ChatProps> = ({
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const nextIdRef = useRef(0);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const idCounter = useRef(0);
+
+  const getNextId = () => `message-${Date.now()}-${++idCounter.current}`;
+
+  const showToast = (message: string, type: "success" | "error") => {
+    setToast({ message, type });
+
+    if (toastTimerRef.current) {
+      clearTimeout(toastTimerRef.current);
+    }
+
+    toastTimerRef.current = setTimeout(() => {
+      setToast(null);
+    }, 3500);
+  };
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages, isLoading]);
 
   useEffect(() => {
-    if (!textareaRef.current) return;
+    const textarea = textareaRef.current;
+    if (!textarea) return;
 
-    textareaRef.current.style.height = "auto";
-    textareaRef.current.style.height =
-      `${Math.min(textareaRef.current.scrollHeight, 160)}px`;
+    textarea.style.height = "auto";
+    textarea.style.height = `${Math.min(textarea.scrollHeight, 150)}px`;
   }, [input]);
 
-  const showToast = (message: string, type: "success" | "error") => {
-    setToast({ message, type });
-  };
-
-  const getNextId = () => `msg-${++nextIdRef.current}`;
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    };
+  }, []);
 
   const handlePDFUpload = async (
-    e: React.ChangeEvent<HTMLInputElement>
+    event: React.ChangeEvent<HTMLInputElement>
   ) => {
-    const file = e.target.files?.[0];
-
+    const file = event.target.files?.[0];
     if (!file) return;
 
     if (file.type !== "application/pdf") {
-      showToast("Please select a PDF file.", "error");
-      e.target.value = "";
+      showToast("Please select a valid PDF file.", "error");
+      event.target.value = "";
       return;
     }
 
     try {
       setUploading(true);
-
       const result = await uploadPDF(file);
-
-      showToast(
-        result.message || "PDF uploaded successfully!",
-        "success"
-      );
+      showToast(result.message || "PDF uploaded successfully.", "success");
     } catch (error) {
       showToast(
         error instanceof Error ? error.message : "PDF upload failed.",
@@ -85,52 +112,61 @@ export const Chat: React.FC<ChatProps> = ({
       );
     } finally {
       setUploading(false);
-      e.target.value = "";
+      event.target.value = "";
     }
   };
 
   const handleSend = async (customText?: string) => {
-    const trimmed = (customText ?? input).trim();
+    const text = (customText ?? input).trim();
 
-    if (!trimmed || isLoading) return;
+    if (!text || isLoading || uploading) return;
+
+    if (!onSendMessage) {
+      showToast("Chat service is not configured.", "error");
+      return;
+    }
 
     const userMessage: Message = {
       id: getNextId(),
       role: "user",
-      content: trimmed,
+      content: text,
+      timestamp: new Date().toISOString(),
     };
 
     const updatedMessages = [...messages, userMessage];
 
     onMessagesChange(updatedMessages);
     setInput("");
+    setIsLoading(true);
 
     if (textareaRef.current) {
       textareaRef.current.style.height = "auto";
     }
 
-    if (!onSendMessage) return;
-
-    setIsLoading(true);
-
     try {
-      const reply = await onSendMessage(trimmed);
+      const reply = await onSendMessage(text);
+
+      const assistantMessage: Message = {
+        id: getNextId(),
+        role: "assistant",
+        content: reply,
+        timestamp: new Date().toISOString(),
+      };
+
+      onMessagesChange([...updatedMessages, assistantMessage]);
+    } catch (error) {
+      const errorMessage =
+        error instanceof Error
+          ? error.message
+          : "Something went wrong. Please try again.";
 
       onMessagesChange([
         ...updatedMessages,
         {
           id: getNextId(),
           role: "assistant",
-          content: reply,
-        },
-      ]);
-    } catch {
-      onMessagesChange([
-        ...updatedMessages,
-        {
-          id: getNextId(),
-          role: "assistant",
-          content: "Something went wrong. Please try again.",
+          content: `Unable to generate a response: ${errorMessage}`,
+          timestamp: new Date().toISOString(),
         },
       ]);
     } finally {
@@ -139,144 +175,176 @@ export const Chat: React.FC<ChatProps> = ({
   };
 
   const handleKeyDown = (
-    e: React.KeyboardEvent<HTMLTextAreaElement>
+    event: React.KeyboardEvent<HTMLTextAreaElement>
   ) => {
-    if (e.key === "Enter" && !e.shiftKey) {
-      e.preventDefault();
+    if (event.key === "Enter" && !event.shiftKey) {
+      event.preventDefault();
       handleSend();
     }
   };
 
-  const suggestions = [
-    "Explain a complex concept simply",
-    "Help me debug a piece of code",
-    "Summarize the uploaded PDF",
-  ];
-
   return (
-    <div className="relative flex flex-col h-full w-full bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100">
-
-      {/* Toast Notification */}
+    <main className="relative flex h-full min-h-0 w-full flex-col overflow-hidden bg-[#fafafa] text-zinc-900 dark:bg-[#09090b] dark:text-zinc-100">
+      {/* Toast */}
       {toast && (
         <div
-          className={`fixed bottom-20 left-1/2 -translate-x-1/2 z-[100] flex items-center gap-2 px-4 py-3 rounded-xl shadow-lg border text-sm font-medium ${
-            toast.type === "success"
-              ? "bg-white dark:bg-zinc-900 border-emerald-200 dark:border-emerald-900 text-emerald-600"
-              : "bg-white dark:bg-zinc-900 border-red-200 dark:border-red-900 text-red-500"
-          }`}
           role="status"
+          className={`fixed bottom-24 left-1/2 z-50 -translate-x-1/2 rounded-xl border px-4 py-3 text-sm shadow-xl backdrop-blur-xl ${
+            toast.type === "success"
+              ? "border-emerald-200 bg-white text-emerald-700 dark:border-emerald-900 dark:bg-zinc-900 dark:text-emerald-400"
+              : "border-red-200 bg-white text-red-600 dark:border-red-900 dark:bg-zinc-900 dark:text-red-400"
+          }`}
         >
-          <span>{toast.type === "success" ? "✓" : "✕"}</span>
           {toast.message}
-
-          <button
-            onClick={() => setToast(null)}
-            className="ml-3 text-zinc-400 hover:text-zinc-700"
-            aria-label="Close notification"
-          >
-            ✕
-          </button>
         </div>
       )}
 
       {/* Header */}
-      <header className="flex items-center justify-between px-4 h-14 shrink-0 border-b border-zinc-100 dark:border-zinc-900">
-        <div className="flex items-center gap-2.5">
+      <header className="flex h-[62px] shrink-0 items-center justify-between border-b border-zinc-200/70 bg-white/80 px-5 backdrop-blur-xl dark:border-zinc-800 dark:bg-zinc-950/80">
+        <div className="flex items-center gap-3">
           {onToggleSidebar && (
             <button
               onClick={onToggleSidebar}
               aria-label="Toggle sidebar"
-              className="p-2 rounded-lg text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-900"
+              className="rounded-lg p-2 text-zinc-500 transition hover:bg-zinc-100 hover:text-zinc-900 dark:hover:bg-zinc-800 dark:hover:text-white"
             >
-              ☰
+              <svg viewBox="0 0 24 24" fill="none" className="h-5 w-5" stroke="currentColor" strokeWidth="1.7">
+                <path d="M4 6h16M4 12h16M4 18h16" strokeLinecap="round" />
+              </svg>
             </button>
           )}
 
-          <span className="font-semibold text-sm">
-            {title}
-          </span>
+          <div>
+            <h1 className="text-sm font-semibold tracking-tight">{title}</h1>
+            <p className="mt-0.5 text-[11px] text-zinc-400">
+              Your document intelligence workspace
+            </p>
+          </div>
         </div>
 
-        {onNewChat && messages.length > 0 && (
+        {onNewChat && (
           <button
             onClick={onNewChat}
-            className="text-xs px-3 py-1.5 rounded-lg text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-900"
+            className="rounded-lg border border-zinc-200 px-3 py-2 text-xs font-medium text-zinc-600 transition hover:border-zinc-300 hover:bg-zinc-50 dark:border-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-900"
           >
-            New chat
+            + New chat
           </button>
         )}
       </header>
 
       {/* Messages */}
-      <div className="flex-1 min-h-0 overflow-y-auto">
+      <section className="min-h-0 flex-1 overflow-y-auto">
         {messages.length === 0 ? (
-          <div className="h-full max-w-2xl mx-auto px-4 flex flex-col items-center justify-center text-center">
-            <div className="w-10 h-10 rounded-2xl bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900 flex items-center justify-center mb-5">
-              AI
+          <div className="mx-auto flex min-h-full max-w-3xl flex-col justify-center px-5 py-16">
+            <div className="mb-8">
+              <div className="mb-6 flex h-12 w-12 items-center justify-center rounded-2xl bg-zinc-900 text-sm font-semibold text-white shadow-lg shadow-zinc-900/10 dark:bg-white dark:text-zinc-900">
+                AI
+              </div>
+
+              <p className="mb-2 text-xs font-medium uppercase tracking-[0.2em] text-zinc-400">
+                Document assistant
+              </p>
+
+              <h2 className="max-w-xl text-3xl font-semibold tracking-tight sm:text-4xl">
+                What would you like
+                <span className="text-zinc-400"> to explore?</span>
+              </h2>
+
+              <p className="mt-3 max-w-md text-sm leading-6 text-zinc-500">
+                Upload a document and ask questions. Get focused answers
+                based on your documents.
+              </p>
             </div>
 
-            <h1 className="text-2xl sm:text-3xl font-semibold mb-2">
-              How can I help you today?
-            </h1>
-
-            <p className="text-sm text-zinc-500 mb-8">
-              Upload a PDF or ask a question.
-            </p>
-
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 w-full">
+            <div className="grid gap-3 sm:grid-cols-3">
               {suggestions.map((item) => (
                 <button
-                  key={item}
-                  onClick={() => handleSend(item)}
-                  className="text-left p-3.5 rounded-xl border border-zinc-200 dark:border-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-900 text-xs text-zinc-600 dark:text-zinc-300"
+                  key={item.title}
+                  onClick={() => handleSend(item.prompt)}
+                  className="group rounded-2xl border border-zinc-200 bg-white p-4 text-left transition duration-200 hover:-translate-y-0.5 hover:border-zinc-400 hover:shadow-lg hover:shadow-zinc-200/40 dark:border-zinc-800 dark:bg-zinc-900/50 dark:hover:border-zinc-600 dark:hover:shadow-black/20"
                 >
-                  {item}
+                  <h3 className="text-sm font-medium">{item.title}</h3>
+                  <p className="mt-2 text-xs leading-5 text-zinc-500">
+                    {item.description}
+                  </p>
+                  <span className="mt-4 block text-sm text-zinc-400 transition group-hover:translate-x-1 group-hover:text-zinc-900 dark:group-hover:text-white">
+                    →
+                  </span>
                 </button>
               ))}
             </div>
           </div>
         ) : (
-          <div className="max-w-3xl mx-auto px-4 py-8 space-y-6">
-            {messages.map((msg) => {
-              const isUser = msg.role === "user";
+          <div className="mx-auto max-w-3xl space-y-8 px-5 py-8 sm:px-8">
+            {messages.map((message) => {
+              const isUser = message.role === "user";
 
               return (
-                <div
-                  key={msg.id}
-                  className={`flex gap-3.5 ${
+                <article
+                  key={message.id}
+                  className={`flex gap-3 ${
                     isUser ? "justify-end" : "justify-start"
                   }`}
                 >
                   {!isUser && (
-                    <div className="w-7 h-7 rounded-full bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900 flex items-center justify-center shrink-0 text-xs">
+                    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-zinc-900 text-[10px] font-semibold text-white dark:bg-white dark:text-zinc-900">
                       AI
                     </div>
                   )}
 
-                  <div
-                    className={`text-[15px] leading-relaxed whitespace-pre-wrap break-words ${
-                      isUser
-                        ? "max-w-[80%] bg-zinc-100 dark:bg-zinc-800 px-4 py-2.5 rounded-2xl rounded-br-sm"
-                        : "flex-1 pt-0.5"
-                    }`}
-                  >
-                    {msg.content}
+                  <div className={`min-w-0 ${isUser ? "max-w-[85%]" : "flex-1"}`}>
+                    <div
+                      className={`whitespace-pre-wrap break-words text-sm leading-7 ${
+                        isUser
+                          ? "rounded-2xl rounded-br-md bg-zinc-100 px-4 py-3 text-zinc-800 dark:bg-zinc-800 dark:text-zinc-100"
+                          : "pt-0.5 text-zinc-700 dark:text-zinc-300"
+                      }`}
+                    >
+                      {message.content}
+                    </div>
+
+                    {!isUser && message.sources && message.sources.length > 0 && (
+                      <div className="mt-4 rounded-xl border border-zinc-200 bg-white p-3 dark:border-zinc-800 dark:bg-zinc-900/50">
+                        <p className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+                          Sources · {message.sources.length}
+                        </p>
+
+                        <div className="space-y-2">
+                          {message.sources.map((source, index) => (
+                            <div
+                              key={`${source.source ?? "source"}-${index}`}
+                              className="flex items-center justify-between gap-3 text-xs"
+                            >
+                              <span className="min-w-0 truncate text-zinc-600 dark:text-zinc-300">
+                                {source.source || `Document source ${index + 1}`}
+                                {source.page != null && ` · Page ${source.page}`}
+                              </span>
+                              {typeof source.score === "number" && (
+                                <span className="shrink-0 text-zinc-400">
+                                  {(source.score * 100).toFixed(0)}%
+                                </span>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
                   </div>
-                </div>
+                </article>
               );
             })}
 
             {isLoading && (
-              <div className="flex gap-3.5 items-center">
-                <div className="w-7 h-7 rounded-full bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900 flex items-center justify-center text-xs">
+              <div className="flex items-center gap-3">
+                <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-zinc-900 text-[10px] font-semibold text-white dark:bg-white dark:text-zinc-900">
                   AI
                 </div>
-
-                <div className="flex gap-1">
-                  {[0, 1, 2].map((i) => (
+                <div className="flex items-center gap-1.5 rounded-xl bg-zinc-100 px-4 py-3 dark:bg-zinc-900">
+                  {[0, 1, 2].map((item) => (
                     <span
-                      key={i}
-                      className="w-1.5 h-1.5 bg-zinc-400 rounded-full animate-bounce"
+                      key={item}
+                      className="h-1.5 w-1.5 animate-bounce rounded-full bg-zinc-400"
+                      style={{ animationDelay: `${item * 120}ms` }}
                     />
                   ))}
                 </div>
@@ -286,75 +354,80 @@ export const Chat: React.FC<ChatProps> = ({
             <div ref={messagesEndRef} />
           </div>
         )}
-      </div>
+      </section>
 
-      {/* Input Area */}
-      <div className="shrink-0 px-4 pb-5 pt-3 bg-white dark:bg-zinc-950">
-        <div className="max-w-3xl mx-auto">
-
-          <div className="flex items-center gap-2 bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-2xl px-3 py-2.5 focus-within:border-zinc-400 dark:focus-within:border-zinc-600">
-
-            {/* PDF Upload */}
-            <button
-              type="button"
-              onClick={() => fileInputRef.current?.click()}
-              disabled={uploading}
-              className="p-2 rounded-lg cursor-pointer text-zinc-500 hover:bg-zinc-200 dark:hover:bg-zinc-800 disabled:opacity-40 shrink-0"
-              aria-label="Upload PDF"
-            >
-              <BsPaperclip className="w-5 h-5" />
-            </button>
-
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept=".pdf,application/pdf"
-              onChange={handlePDFUpload}
-              className="hidden"
-              disabled={uploading}
-            />
-
+      {/* Composer */}
+      <footer className="shrink-0 border-t border-zinc-200/70 bg-white/80 px-4 pb-5 pt-4 backdrop-blur-xl dark:border-zinc-800 dark:bg-zinc-950/80 sm:px-6">
+        <div className="mx-auto max-w-3xl">
+          <div className="rounded-2xl border border-zinc-200 bg-white p-2 shadow-sm transition focus-within:border-zinc-400 focus-within:shadow-md dark:border-zinc-800 dark:bg-zinc-900 dark:focus-within:border-zinc-600">
             <textarea
               ref={textareaRef}
               rows={1}
               value={input}
-              onChange={(e) => setInput(e.target.value)}
+              onChange={(event) => setInput(event.target.value)}
               onKeyDown={handleKeyDown}
-              placeholder={uploading ? "Uploading PDF..." : placeholder}
-              disabled={uploading}
-              className="flex-1 items-center min-w-0 bg-transparent text-[15px] resize-none focus:outline-none max-h-40 leading-relaxed placeholder-zinc-400 disabled:opacity-50"
+              placeholder={
+                uploading ? "Uploading document..." : placeholder
+              }
+              disabled={uploading || isLoading}
+              className="max-h-[150px] min-h-[42px] w-full resize-none bg-transparent px-3 py-2.5 text-sm leading-6 outline-none placeholder:text-zinc-400 disabled:opacity-50"
             />
 
-            <button
-              onClick={() => handleSend()}
-              disabled={!input.trim() || isLoading || uploading}
-              aria-label="Send message"
-              className="p-2 rounded-xl bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900 disabled:opacity-25 hover:opacity-85 shrink-0"
-            >
-              <svg
-                className="w-4 h-4"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth={2.2}
-                viewBox="0 0 24 24"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  d="M4.5 10.5L12 3m0 0l7.5 7.5M12 3v18"
+            <div className="flex items-center justify-between px-1 pb-1">
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  disabled={uploading || isLoading}
+                  aria-label="Upload PDF"
+                  title="Upload PDF"
+                  className="flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium text-zinc-500 transition hover:bg-zinc-100 hover:text-zinc-900 disabled:opacity-40 dark:hover:bg-zinc-800 dark:hover:text-white"
+                >
+                  <BsPaperclip className="h-4 w-4" />
+                  <span>{uploading ? "Uploading..." : "Attach PDF"}</span>
+                </button>
+
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept=".pdf,application/pdf"
+                  onChange={handlePDFUpload}
+                  disabled={uploading || isLoading}
+                  className="hidden"
                 />
-              </svg>
-            </button>
+              </div>
+
+              <button
+                onClick={() => handleSend()}
+                disabled={!input.trim() || isLoading || uploading}
+                aria-label="Send message"
+                className="flex h-9 w-9 items-center justify-center rounded-xl bg-zinc-900 text-white transition hover:bg-zinc-700 disabled:cursor-not-allowed disabled:opacity-30 dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-200"
+              >
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  className="h-4 w-4"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                >
+                  <path
+                    d="M12 19V5m-7 7 7-7 7 7"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+              </button>
+            </div>
           </div>
 
-          <p className="text-[11px] text-center text-zinc-400 mt-2">
-            {uploading
-              ? "Uploading your PDF..."
-              : "Press Enter to send, Shift + Enter for a new line"}
+          <p className="mt-3 text-center text-[10px] text-zinc-400">
+            AI can make mistakes. Verify important information.
+            <span className="mx-1.5">·</span>
+            Enter to send, Shift + Enter for a new line
           </p>
         </div>
-      </div>
-    </div>
+      </footer>
+    </main>
   );
 };
 

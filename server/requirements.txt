@@ -11,3 +11,4 @@ pydantic-settings
 qdrant-client
 sentence-transformers
 ollama
+motor

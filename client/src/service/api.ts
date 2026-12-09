@@ -1,5 +1,15 @@
+import type { SourceChunk } from "../types/chat";
 
 const API_URL = import.meta.env.VITE_API_URL || "http://127.0.0.1:8001";
+
+async function handleResponse<T>(response: Response): Promise<T> {
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({}));
+    throw new Error(error.detail || `Server error: ${response.status}`);
+  }
+
+  return response.json();
+}
 
 export const uploadPDF = async (file: File) => {
   const formData = new FormData();
@@ -10,44 +20,74 @@ export const uploadPDF = async (file: File) => {
     body: formData,
   });
 
-  if (!response.ok) {
-    throw new Error("PDF upload failed");
-  }
-
-  return response.json();
+  return handleResponse(response);
 };
 
-// ✅ OPTION A: Standard FastAPI JSON Body (Most Common)
-// export const askQuestion = async (query: string, top_k = 10) => {
-//   const response = await fetch(`${API_URL}/api/v1/ask`, {
-//     method: "POST",
-//     headers: {
-//       "Content-Type": "application/json",
-//     },
-//     body: JSON.stringify({ query, top_k }),
-//   });
-
-//   if (!response.ok) {
-//     const errorData = await response.json().catch(() => ({}));
-//     throw new Error(errorData.detail || `Server error: ${response.status}`);
-//   }
-
-//   return response.json();
-// };
-
-// ✅ OPTION B: Keep this ONLY if your FastAPI route defines query params:
-// async def ask(query: str, top_k: int = 5)
-export const askQuestion = async (query: string, top_k = 5) => {
-  const params = new URLSearchParams({ query, top_k: String(top_k) });
-  const response = await fetch(`${API_URL}/api/v1/ask?${params}`, {
+export const createNewChat = async (): Promise<{ session_id: string }> => {
+  const response = await fetch(`${API_URL}/api/v1/chats/new`, {
     method: "POST",
   });
 
-  if (!response.ok) {
-    const errorData = await response.json().catch(() => ({}));
-    throw new Error(errorData.detail || `Server error: ${response.status}`);
-  }
-
-  return response.json();
+  return handleResponse(response);
 };
 
+export const getChatSessions = async () => {
+  const response = await fetch(`${API_URL}/api/v1/chats`);
+  return handleResponse<{
+    chats: {
+      session_id: string;
+      title: string;
+      updated_at?: string;
+    }[];
+  }>(response);
+};
+
+export const getChatHistory = async (sessionId: string) => {
+  const response = await fetch(
+    `${API_URL}/api/v1/chats/${encodeURIComponent(sessionId)}`
+  );
+
+  return handleResponse<{
+    session_id: string;
+    messages: {
+      id?: string;
+      role: "user" | "assistant";
+      content: string;
+      sources?: SourceChunk[];
+      timestamp?: string;
+    }[];
+  }>(response);
+};
+
+export const deleteChatSession = async (sessionId: string) => {
+  const response = await fetch(
+    `${API_URL}/api/v1/chats/${encodeURIComponent(sessionId)}`,
+    { method: "DELETE" }
+  );
+
+  return handleResponse(response);
+};
+
+export const askQuestion = async (
+  query: string,
+  sessionId: string,
+  top_k = 5
+) => {
+  const params = new URLSearchParams({
+    query,
+    session_id: sessionId,
+    top_k: String(top_k),
+  });
+
+  const response = await fetch(
+    `${API_URL}/api/v1/ask?${params.toString()}`,
+    { method: "POST" }
+  );
+
+  return handleResponse<{
+    query: string;
+    answer: string;
+    sources?: SourceChunk[];
+    session_id: string;
+  }>(response);
+};
