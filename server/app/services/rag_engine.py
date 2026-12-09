@@ -6,7 +6,11 @@ import ollama
 from app.schemas import SourceChunk
 from app.services.vector_db import search_pdf_chunks
 
-OLLAMA_HOST = os.getenv("OLLAMA_HOST", "http://docker.internal")
+OLLAMA_HOST = os.getenv(
+    "OLLAMA_HOST",
+    "http://host.docker.internal:11434"
+)
+
 ollama_client = ollama.Client(host=OLLAMA_HOST)
 OLLAMA_MODEL = "llama3.1:8b"
 

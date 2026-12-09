@@ -4,7 +4,7 @@ services:
     ports:
       - "8001:8000"  # Access on Windows at localhost:8001
     environment:
-      - OLLAMA_HOST=http://docker.internal
+      - OLLAMA_HOST=http://host.docker.internal:11434
     volumes:
       - ./server/app:/app/app      # Live-reload backend code changes
       - ./server/data:/app/data    # Persist uploaded PDFs & vector DB
