@@ -181,7 +181,7 @@ def list_stored_files() -> Dict[str, Any]:
     }
 
 def delete_pdf(file_name: str) -> Dict[str, Any]:
-    """Delete a PDF and all its associated chunks from Qdrant."""
+    """Delete a PDF and its associated chunks from Qdrant."""
 
     client = _get_client()
 
@@ -193,7 +193,7 @@ def delete_pdf(file_name: str) -> Dict[str, Any]:
             "message": "Collection does not exist.",
         }
 
-    result = client.delete(
+    client.delete(
         collection_name=COLLECTION_NAME,
         points_selector=Filter(
             must=[
@@ -209,7 +209,7 @@ def delete_pdf(file_name: str) -> Dict[str, Any]:
     return {
         "status": "success",
         "file_name": file_name,
-        "message": f"Deletion requested for '{file_name}'.",
+        "message": f"Successfully deleted '{file_name}'.",
     }
 
 

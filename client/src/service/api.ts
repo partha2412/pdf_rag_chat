@@ -87,6 +87,17 @@ export const getFiles = async (): Promise<AvailableFile[]> => {
   return Array.isArray(data) ? data : data.files;
 };
 
+export const deleteFile = async (filename: string): Promise<void> => {
+  const response = await fetch(
+    `${API_URL}/api/v1/files/${encodeURIComponent(filename)}`,
+    {
+      method: "DELETE",
+    }
+  );
+
+  await handleResponse(response);
+};
+
 export const askQuestion = async (
   query: string,
   sessionId: string,

@@ -65,6 +65,8 @@ async def delete_file_from_db(filename:str):
         return delete_pdf(file_name=filename)
     except Exception as e:
         return {"message": e}
+    
+
 @router.post("/chats/new")
 async def new_chat():
     """Create a fresh session_id (triggers a new MongoDB collection on first message)."""

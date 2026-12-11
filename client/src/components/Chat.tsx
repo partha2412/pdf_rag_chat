@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import type { Message } from "../types/chat";
-import { uploadPDF, getFiles } from "../service/api";
+import { uploadPDF, getFiles, deleteFile } from "../service/api";
 import type { AvailableFile } from "../service/api";
 import { BsPaperclip } from "react-icons/bs";
 
@@ -105,6 +105,18 @@ export const Chat: React.FC<ChatProps> = ({
       console.error(error);
     } finally {
       setFilesLoading(false);
+    }
+  };
+  const handleDeleteFile = async (filename: string) => {
+    try {
+      await deleteFile(filename);
+      await fetchFiles();
+      showToast("PDF deleted successfully.", "success");
+    } catch (error) {
+      showToast(
+        error instanceof Error ? error.message : "Failed to delete PDF.",
+        "error",
+      );
     }
   };
 
@@ -435,16 +447,28 @@ export const Chat: React.FC<ChatProps> = ({
                           No documents uploaded yet.
                         </p>
                       ) : (
-                        availableFiles.map((file, index) => (
-                          <div
-                            key={String(file.id ?? file.filename ?? index)}
-                            className="flex items-center gap-2 rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-2 text-xs dark:border-zinc-800 dark:bg-zinc-900"
-                          >
-                            <span className="max-w-[180px] truncate text-zinc-600 dark:text-zinc-300">
-                              {String(file.file_name ?? file.name)}
-                            </span>
-                          </div>
-                        ))
+                        availableFiles.map((file, index) => {
+                          const filename = String(file.file_name ?? file.name);
+
+                          return (
+                            <div
+                              key={String(file.id ?? filename ?? index)}
+                              className="flex items-center gap-2 rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-2 text-xs dark:border-zinc-800 dark:bg-zinc-900"
+                            >
+                              <span className="max-w-[180px] truncate text-zinc-600 dark:text-zinc-300">
+                                {filename}
+                              </span>
+
+                              <button
+                                onClick={() => handleDeleteFile(filename)}
+                                title="Delete PDF"
+                                className="text-zinc-400 hover:text-red-500"
+                              >
+                                ✕
+                              </button>
+                            </div>
+                          );
+                        })
                       )}
                     </div>
                   ) : (
