@@ -8,6 +8,7 @@ from app.services.pdf_to_text import extract_pdf_to_string
 from app.services.vector_db import store_pdf_chunks
 from app.services.rag_engine import generate_answer
 from app.services.chunk_text import create_chunks
+from app.services.vector_db import list_stored_files
 from app.services.chat_db import (
     create_session_id,
     save_message,
@@ -29,14 +30,14 @@ async def ingest_pdf(file: UploadFile = File(...)):
         raise HTTPException(status_code=400, detail="Only PDF files are supported.")
 
     file_path = UPLOAD_DIR / file.filename
-
+    file_size = file_path.stat().st_size
     try:
         with file_path.open("wb") as buffer:
             shutil.copyfileobj(file.file, buffer)
 
         text = extract_pdf_to_string(str(file_path))
         chunks = create_chunks(raw_text=text)
-        result = store_pdf_chunks(chunks=chunks, file_name=file.filename)
+        result = store_pdf_chunks(chunks=chunks, file_name=file.filename, file_size=file_size)
 
         return UploadResponse(
             filename=file.filename,
@@ -47,6 +48,15 @@ async def ingest_pdf(file: UploadFile = File(...)):
         raise HTTPException(status_code=500, detail=f"Failed to process PDF: {str(e)}")
     finally:
         await file.close()
+
+
+@router.get("/files")
+async def get_stored_files():
+    """Returns a list of all PDFs currently indexed in the vector database."""
+    try:
+        return list_stored_files()
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
 
 
 @router.post("/chats/new")

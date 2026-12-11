@@ -39,7 +39,7 @@ def _get_client() -> QdrantClient:
     return QdrantClient(path=local_path)
 
 
-def store_pdf_chunks(chunks: List[Dict[str, Any]], file_name: str) -> Dict[str, Any]:
+def store_pdf_chunks(chunks: List[Dict[str, Any]], file_name: str, file_size: int | None=None) -> Dict[str, Any]:
     """
     Embeds and stores PDF chunks in Qdrant if the file_name does not already exist.
     Returns a status dictionary.
@@ -78,6 +78,7 @@ def store_pdf_chunks(chunks: List[Dict[str, Any]], file_name: str) -> Dict[str, 
         return {
             "status": "duplicate",
             "file_name": file_name,
+            "file_size": file_size,
             "stored_chunks": 0,
             "message": f"'{file_name}' already exists in the database ({existing_count} chunks).",
         }
@@ -93,6 +94,7 @@ def store_pdf_chunks(chunks: List[Dict[str, Any]], file_name: str) -> Dict[str, 
             vector=vector,
             payload={
                 "file_name": file_name,
+                "file_size": file_size,
                 "chunk_id": chunk["chunk_id"],
                 "page": chunk.get("page"),
                 "part": chunk.get("part"),
@@ -110,6 +112,72 @@ def store_pdf_chunks(chunks: List[Dict[str, Any]], file_name: str) -> Dict[str, 
         "file_name": file_name,
         "stored_chunks": len(points),
         "message": f"Successfully embedded and stored {len(points)} chunks.",
+    }
+
+
+def _format_size(size_bytes: int | None) -> str | None:
+    if size_bytes is None:
+        return None
+    size = float(size_bytes)
+    for unit in ["B", "KB", "MB", "GB"]:
+        if size < 1024:
+            return f"{size:.2f} {unit}" if unit != "B" else f"{int(size)} B"
+        size /= 1024
+    return f"{size:.2f} TB"
+
+
+def list_stored_files() -> Dict[str, Any]:
+    """
+    Retrieves a list of all unique stored PDF file names, chunk counts, and file sizes.
+    """
+    client = _get_client()
+
+    if not client.collection_exists(COLLECTION_NAME):
+        return {
+            "status": "empty",
+            "total_files": 0,
+            "files": [],
+            "message": "Collection does not exist yet.",
+        }
+
+    files_map: Dict[str, Dict[str, Any]] = {}
+    next_offset = None
+
+    while True:
+        records, next_offset = client.scroll(
+            collection_name=COLLECTION_NAME,
+            scroll_filter=None,
+            limit=250,
+            offset=next_offset,
+            with_payload=["file_name", "file_size"],
+            with_vectors=False,
+        )
+
+        for record in records:
+            payload = record.payload or {}
+            fname = payload.get("file_name")
+            if not fname:
+                continue
+
+            if fname not in files_map:
+                raw_size = payload.get("file_size")
+                files_map[fname] = {
+                    "file_name": fname,
+                    "chunk_count": 0,
+                    "file_size": _format_size(raw_size),
+                }
+
+            files_map[fname]["chunk_count"] += 1
+
+        if next_offset is None:
+            break
+
+    files_list = sorted(files_map.values(), key=lambda x: x["file_name"])
+
+    return {
+        "status": "success" if files_list else "empty",
+        "total_files": len(files_list),
+        "files": files_list,
     }
 
 
