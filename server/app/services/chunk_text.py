@@ -2,8 +2,8 @@ import re
 
 def create_chunks(
     raw_text: str,
-    chunk_size: int = 800,
-    overlap: int = 150
+    chunk_size: int = 8,
+    overlap: int = 4
 ) -> list[dict]:
     page_pattern = r"=====PAGE\s+(\d+)(?:\s*\(Split:\s*\w+\))?====="
     parts = re.split(page_pattern, raw_text)
@@ -19,9 +19,12 @@ def create_chunks(
         clean_body = re.sub(r"\n{2,}", "\n", clean_body).strip()
 
         # Split the page text into multiple overlapping sub-chunks
+        sentences = re.split(r'(?<=[.!?])\s+', clean_body)
+
         step = chunk_size - overlap
-        for chunk_idx, start in enumerate(range(0, len(clean_body), step)):
-            sub_text = clean_body[start : start + chunk_size].strip()
+
+        for chunk_idx, start in enumerate(range(0, len(sentences), step)):
+            sub_text = " ".join(sentences[start:start + chunk_size]).strip()
             if not sub_text:
                 continue
 
