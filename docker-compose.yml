@@ -25,6 +25,7 @@ services:
       - /app/node_modules
     environment:
       - VITE_API_URL=http://localhost:8001
+      - CHOKIDAR_USEPOLLING=true
     depends_on:
       - backend
 

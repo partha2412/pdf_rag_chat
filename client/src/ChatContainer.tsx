@@ -22,7 +22,7 @@ const ChatContainer = () => {
   const activeSessionIdRef = useRef("");
 
   const activeSession = sessions.find(
-    (session) => session.id === activeSessionId
+    (session) => session.id === activeSessionId,
   );
 
   const setActiveSession = (id: string) => {
@@ -45,8 +45,8 @@ const ChatContainer = () => {
 
       setSessions((prev) =>
         prev.map((session) =>
-          session.id === sessionId ? { ...session, messages } : session
-        )
+          session.id === sessionId ? { ...session, messages } : session,
+        ),
       );
     } catch (error) {
       console.error("Failed to load history:", error);
@@ -54,26 +54,37 @@ const ChatContainer = () => {
   };
 
   // Create conversation
+  const [isCreatingChat, setIsCreatingChat] = useState(false);
+
   const handleNewChat = async () => {
+    if (isCreatingChat) return;
+
     try {
+      setIsCreatingChat(true);
+
       const data = await createNewChat();
+
+      if (!data?.session_id) {
+        throw new Error("Invalid response: session_id missing");
+      }
 
       const newSession: ChatSession = {
         id: data.session_id,
         title: "New chat",
         messages: [],
-        updatedAt: "Just now",
+        updatedAt: new Date().toISOString(),
       };
 
       setSessions((prev) => [newSession, ...prev]);
-      setActiveSession(newSession.id);
+      activeSessionIdRef.current = newSession.id;
+      setActiveSessionId(newSession.id);
     } catch (error) {
       console.error("Failed to create chat:", error);
+    } finally {
+      setIsCreatingChat(false);
     }
   };
 
-
-  
   // Initialize conversations
   useEffect(() => {
     if (initialized.current) return;
@@ -108,7 +119,6 @@ const ChatContainer = () => {
     initialize();
   }, []);
 
-
   // Select conversation
   const handleSelectSession = async (sessionId: string) => {
     setActiveSession(sessionId);
@@ -137,7 +147,7 @@ const ChatContainer = () => {
         if (session.id !== sessionId) return session;
 
         const firstUserMessage = updatedMessages.find(
-          (message) => message.role === "user"
+          (message) => message.role === "user",
         );
 
         return {
@@ -149,7 +159,7 @@ const ChatContainer = () => {
           messages: updatedMessages,
           updatedAt: "Just now",
         };
-      })
+      }),
     );
   };
 

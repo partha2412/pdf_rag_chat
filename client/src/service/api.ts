@@ -74,6 +74,19 @@ export const deleteChatSession = async (sessionId: string) => {
   return handleResponse(response);
 };
 
+export interface AvailableFile {
+  [key: string]: unknown;
+}
+
+export const getFiles = async (): Promise<AvailableFile[]> => {
+  const response = await fetch(`${API_URL}/api/v1/files/`);
+  const data = await handleResponse<
+    AvailableFile[] | { files: AvailableFile[] }
+  >(response);
+
+  return Array.isArray(data) ? data : data.files;
+};
+
 export const askQuestion = async (
   query: string,
   sessionId: string,

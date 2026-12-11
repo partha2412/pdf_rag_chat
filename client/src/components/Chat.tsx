@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import type { Message } from "../types/chat";
-import { uploadPDF } from "../service/api";
+import { uploadPDF, getFiles } from "../service/api";
+import type { AvailableFile } from "../service/api";
 import { BsPaperclip } from "react-icons/bs";
 
 interface ChatProps {
@@ -50,6 +51,9 @@ export const Chat: React.FC<ChatProps> = ({
   const [uploading, setUploading] = useState(false);
   const [toast, setToast] = useState<Toast>(null);
 
+  const [availableFiles, setAvailableFiles] = useState<AvailableFile[]>([]);
+  const [filesLoading, setFilesLoading] = useState(false);
+
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -91,6 +95,27 @@ export const Chat: React.FC<ChatProps> = ({
     };
   }, []);
 
+  const fetchFiles = async () => {
+    try {
+      setFilesLoading(true);
+      const files = await getFiles();
+      console.log("File metadata:", files);
+      setAvailableFiles(files);
+    } catch (error) {
+      console.error(error);
+    } finally {
+      setFilesLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      fetchFiles();
+    }, 0);
+
+    return () => clearTimeout(timer);
+  }, []);
+
   const handlePDFUpload = async (
     event: React.ChangeEvent<HTMLInputElement>,
   ) => {
@@ -106,6 +131,7 @@ export const Chat: React.FC<ChatProps> = ({
     try {
       setUploading(true);
       const result = await uploadPDF(file);
+      await fetchFiles();
       showToast(result.message || "PDF uploaded successfully.", "success");
     } catch (error) {
       showToast(
@@ -262,7 +288,8 @@ export const Chat: React.FC<ChatProps> = ({
               </p>
             </div>
 
-            <div className="grid gap-3 sm:grid-cols-3">
+            {/* Suggestions */}
+            {/* <div className="grid gap-3 sm:grid-cols-3">
               {suggestions.map((item) => (
                 <button
                   key={item.title}
@@ -278,7 +305,7 @@ export const Chat: React.FC<ChatProps> = ({
                   </span>
                 </button>
               ))}
-            </div>
+            </div> */}
           </div>
         ) : (
           <div className="mx-auto max-w-3xl space-y-8 px-5 py-8 sm:px-8">
@@ -369,7 +396,7 @@ export const Chat: React.FC<ChatProps> = ({
       </section>
 
       {/* Composer */}
-      <footer className="shrink-0 border-t border-zinc-200/70 bg-white/80 px-4 pb-5 pt-4 backdrop-blur-xl dark:border-zinc-800 dark:bg-zinc-950/80 sm:px-6">
+      <footer className="shrink-0 border-zinc-200/70 bg-white/80 px-4 pb-5 pt-4 backdrop-blur-xl dark:border-zinc-800 dark:bg-zinc-950/80 sm:px-6">
         <div className="mx-auto max-w-3xl">
           <div className="rounded-2xl border border-zinc-200 bg-white p-2 shadow-sm transition focus-within:border-zinc-400 focus-within:shadow-md dark:border-zinc-800 dark:bg-zinc-900 dark:focus-within:border-zinc-600">
             <textarea
@@ -384,7 +411,7 @@ export const Chat: React.FC<ChatProps> = ({
             />
 
             <div className="flex items-center justify-between px-1 pb-1">
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-6">
                 <button
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
@@ -393,10 +420,41 @@ export const Chat: React.FC<ChatProps> = ({
                   title="Upload PDF"
                   className="flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium text-zinc-500 transition hover:bg-zinc-100 hover:text-zinc-900 disabled:opacity-40 dark:hover:bg-zinc-800 dark:hover:text-white"
                 >
-                  <BsPaperclip className="h-4 w-4" />
-                  <span>{uploading ? "Uploading..." : "Attach PDF"}</span>
+                  <div className="flex">
+                    <BsPaperclip className="h-4 w-4" />
+                    <span>{uploading ? "Uploading..." : "Attach PDF"}</span>
+                  </div>
                 </button>
-
+                {/* Files */}
+                <div className="flex justify-center items-center max-h-24 flex-wrap gap-2 overflow-y-auto ">
+                  {/* <span className="text-red-500 text-[12px]">PDFs: </span> */}
+                  {!filesLoading ? (
+                    <div className="flex ">
+                      {availableFiles.length === 0 ? (
+                        <p className="text-xs text-zinc-400">
+                          No documents uploaded yet.
+                        </p>
+                      ) : (
+                        availableFiles.map((file, index) => (
+                          <div
+                            key={String(file.id ?? file.filename ?? index)}
+                            className="flex items-center gap-2 rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-2 text-xs dark:border-zinc-800 dark:bg-zinc-900"
+                          >
+                            <span className="max-w-[180px] truncate text-zinc-600 dark:text-zinc-300">
+                              {String(file.file_name ?? file.name)}
+                            </span>
+                          </div>
+                        ))
+                      )}
+                    </div>
+                  ) : (
+                    <div className="flex items-center items-center">
+                      <span className="text-gray-500 text-[14px]">
+                        Loading...
+                      </span>
+                    </div>
+                  )}
+                </div>
                 <input
                   ref={fileInputRef}
                   type="file"

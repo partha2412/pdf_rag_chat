@@ -9,6 +9,7 @@ from app.services.vector_db import store_pdf_chunks
 from app.services.rag_engine import generate_answer
 from app.services.chunk_text import create_chunks
 from app.services.vector_db import list_stored_files
+from app.services.vector_db import delete_pdf
 from app.services.chat_db import (
     create_session_id,
     save_message,
@@ -58,7 +59,12 @@ async def get_stored_files():
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
-
+@router.delete("/files/{filename}")
+async def delete_file_from_db(filename:str):
+    try:
+        return delete_pdf(file_name=filename)
+    except Exception as e:
+        return {"message": e}
 @router.post("/chats/new")
 async def new_chat():
     """Create a fresh session_id (triggers a new MongoDB collection on first message)."""
