@@ -133,7 +133,7 @@ const ChatContainer = () => {
       throw new Error("No active conversation");
     }
 
-    const data = await askQuestion(message, sessionId, 5);
+    const data = await askQuestion(message, sessionId, 50);
     return data.answer;
   };
 
