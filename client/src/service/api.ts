@@ -102,11 +102,13 @@ export const askQuestion = async (
   query: string,
   sessionId: string,
   top_k = 5,
+  method = "llm"
 ) => {
   const params = new URLSearchParams({
     query,
     session_id: sessionId,
     top_k: String(top_k),
+    method: String(method)
   });
 
   const response = await fetch(`${API_URL}/api/v1/ask?${params.toString()}`, {

@@ -7,7 +7,7 @@ import { BsPaperclip } from "react-icons/bs";
 interface ChatProps {
   messages: Message[];
   onMessagesChange: (messages: Message[]) => void;
-  onSendMessage?: (text: string) => Promise<string> | string;
+  onSendMessage?: (text: string, mode: ResponseMode) => Promise<string> | string;
   onNewChat?: () => void;
   onToggleSidebar?: () => void;
   placeholder?: string;
@@ -18,6 +18,8 @@ type Toast = {
   message: string;
   type: "success" | "error";
 } | null;
+
+type ResponseMode = "ai" | "rule";
 
 const suggestions = [
   {
@@ -47,6 +49,7 @@ export const Chat: React.FC<ChatProps> = ({
   title = "PDF Assistant",
 }) => {
   const [input, setInput] = useState("");
+  const [responseMode, setResponseMode] = useState<ResponseMode>("ai");
   const [isLoading, setIsLoading] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [toast, setToast] = useState<Toast>(null);
@@ -184,7 +187,7 @@ export const Chat: React.FC<ChatProps> = ({
     }
 
     try {
-      const reply = await onSendMessage(text);
+      const reply = await onSendMessage(text, responseMode);
 
       const assistantMessage: Message = {
         id: getNextId(),
@@ -489,26 +492,55 @@ export const Chat: React.FC<ChatProps> = ({
                 />
               </div>
 
-              <button
-                onClick={() => handleSend()}
-                disabled={!input.trim() || isLoading || uploading}
-                aria-label="Send message"
-                className="flex h-9 w-9 items-center justify-center rounded-xl bg-zinc-900 text-white transition hover:bg-zinc-700 disabled:cursor-not-allowed disabled:opacity-30 dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-200"
-              >
-                <svg
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  className="h-4 w-4"
-                  stroke="currentColor"
-                  strokeWidth="2"
+              <div className="flex shrink-0 items-center gap-2">
+                <div
+                  aria-label="Response mode"
+                  className="flex items-center rounded-xl border border-zinc-200 bg-zinc-50 p-0.5 dark:border-zinc-700 dark:bg-zinc-800/70"
+                  role="group"
                 >
-                  <path
-                    d="M12 19V5m-7 7 7-7 7 7"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  />
-                </svg>
-              </button>
+                  {(
+                    [
+                      ["ai", "AI model"],
+                      ["rule", "Rule-based"],
+                    ] as const
+                  ).map(([mode, label]) => (
+                    <button
+                      key={mode}
+                      type="button"
+                      aria-pressed={responseMode === mode}
+                      onClick={() => setResponseMode(mode)}
+                      className={`rounded-[9px] px-2.5 py-1.5 text-[11px] font-medium transition ${
+                        responseMode === mode
+                          ? "bg-white text-zinc-900 shadow-sm ring-1 ring-zinc-200/70 dark:bg-zinc-700 dark:text-white dark:ring-zinc-600"
+                          : "text-zinc-500 hover:text-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-100"
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+
+                <button
+                  onClick={() => handleSend()}
+                  disabled={!input.trim() || isLoading || uploading}
+                  aria-label="Send message"
+                  className="flex h-9 w-9 items-center justify-center rounded-xl bg-zinc-900 text-white transition hover:bg-zinc-700 disabled:cursor-not-allowed disabled:opacity-30 dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-200"
+                >
+                  <svg
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    className="h-4 w-4"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                  >
+                    <path
+                      d="M12 19V5m-7 7 7-7 7 7"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  </svg>
+                </button>
+              </div>
             </div>
           </div>
 

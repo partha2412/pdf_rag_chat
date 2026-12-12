@@ -101,6 +101,7 @@ async def ask_question(
     query: str,
     session_id: Optional[str] = None,
     top_k: int = 5,
+    method: str = "llm",
 ):
     if not query.strip():
         raise HTTPException(status_code=400, detail="Query cannot be empty.")
