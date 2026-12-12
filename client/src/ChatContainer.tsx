@@ -1,6 +1,6 @@
 
 import { useEffect, useRef, useState } from "react";
-import Chat from "./components/Chat";
+import Chat, { type ResponseMode } from "./components/Chat";
 import Sidebar from "./components/Sidebar";
 import type { ChatSession, Message } from "./types/chat";
 
@@ -126,14 +126,18 @@ const ChatContainer = () => {
   };
 
   // Send message
-  const handleSend = async (message: string): Promise<string> => {
+  const handleSend = async (
+    message: string,
+    mode: ResponseMode,
+  ): Promise<string> => {
     const sessionId = activeSessionIdRef.current;
 
     if (!sessionId) {
       throw new Error("No active conversation");
     }
 
-    const data = await askQuestion(message, sessionId, 50, "llm");
+    const method = mode === "ai" ? "llm" : "rule_based";
+    const data = await askQuestion(message, sessionId, 50, method);
     return data.answer;
   };
 

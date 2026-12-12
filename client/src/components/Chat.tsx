@@ -19,7 +19,7 @@ type Toast = {
   type: "success" | "error";
 } | null;
 
-type ResponseMode = "ai" | "rule";
+export type ResponseMode = "ai" | "rule";
 
 const suggestions = [
   {
