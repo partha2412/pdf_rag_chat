@@ -78,6 +78,8 @@ export interface AvailableFile {
   [key: string]: unknown;
 }
 
+export type AnswerMethod = "llm" | "rule_based";
+
 export const getFiles = async (): Promise<AvailableFile[]> => {
   const response = await fetch(`${API_URL}/api/v1/files/`);
   const data = await handleResponse<
@@ -102,7 +104,7 @@ export const askQuestion = async (
   query: string,
   sessionId: string,
   top_k = 5,
-  method = "llm"
+  method: AnswerMethod = "llm",
 ) => {
   const params = new URLSearchParams({
     query,

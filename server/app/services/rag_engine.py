@@ -1,5 +1,5 @@
 import os
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Literal, Optional, Tuple
 
 import ollama
 from app.services.vector_db import list_stored_files
@@ -85,6 +85,7 @@ def generate_answer(
     query: str,
     top_k: int = 5,
     chat_history: Optional[List[Dict[str, Any]]] = None,
+    method: Literal["llm", "rule_based"] = "llm",
 ) -> Tuple[str, List[SourceChunk]]:
 
     # Retrieve relevant PDF chunks
@@ -105,6 +106,9 @@ def generate_answer(
         )
         for item in retrieved
     ]
+
+    if method == "rule_based":
+        return context_text or FALLBACK_ANSWER, sources
 
     messages = [
         {"role": "system", "content": SYSTEM_PROMPT}

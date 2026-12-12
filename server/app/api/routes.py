@@ -1,6 +1,6 @@
 import shutil
 from pathlib import Path
-from typing import Optional
+from typing import Literal, Optional
 from fastapi import APIRouter, UploadFile, File, HTTPException
 from starlette.concurrency import run_in_threadpool
 from app.schemas import QueryResponse, UploadResponse
@@ -101,7 +101,7 @@ async def ask_question(
     query: str,
     session_id: Optional[str] = None,
     top_k: int = 5,
-    method: str = "llm",
+    method: Literal["llm", "rule_based"] = "llm",
 ):
     if not query.strip():
         raise HTTPException(status_code=400, detail="Query cannot be empty.")
@@ -125,6 +125,7 @@ async def ask_question(
             query,
             top_k,
             past_messages,
+            method,
         )
 
         # 4. Save assistant response

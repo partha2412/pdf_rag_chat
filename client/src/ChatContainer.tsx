@@ -10,6 +10,7 @@ import {
   getChatSessions,
   getChatHistory,
   deleteChatSession,
+  type AnswerMethod,
 } from "./service/api";
 
 const ChatContainer = () => {
@@ -136,7 +137,7 @@ const ChatContainer = () => {
       throw new Error("No active conversation");
     }
 
-    const method = mode === "ai" ? "llm" : "rule_based";
+    const method: AnswerMethod = mode === "ai" ? "llm" : "rule_based";
     const data = await askQuestion(message, sessionId, 50, method);
     return data.answer;
   };
