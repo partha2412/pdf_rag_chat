@@ -53,7 +53,7 @@ const AuthDialog = ({
             P
           </div>
           <p className="text-xs font-semibold uppercase tracking-[0.18em] text-zinc-400">
-            Paperless
+            PDF RAG
           </p>
           <h1
             id="auth-title"

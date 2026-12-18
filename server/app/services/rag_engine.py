@@ -12,8 +12,9 @@ from app.services.prompts import (
 )
 from app.services.vector_db import search_pdf_chunks
 
-OLLAMA_HOST = os.getenv("OLLAMA_HOST", "http://docker.internal")
-OLLAMA_MODEL = "llama3.1:8b"
+# 1. Fixed default host and port for Ollama inside Docker
+OLLAMA_HOST = os.getenv("OLLAMA_HOST", "http://host.docker.internal:11434")
+OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "llama3.1:8b")
 ollama_client = ollama.Client(host=OLLAMA_HOST)
 
 
@@ -29,17 +30,28 @@ def generate_answer(
     )
 
     retrieved = search_res.get("results", [])
-    context_text = search_res.get("context", "").strip()
+    limit = max(1, min(top_k, 20))
+    top_results = retrieved[:limit]
 
+    # 2. Safe mapping matching create_chunks fields (page, content, etc.)
     sources = [
         SourceChunk(
-            source=item["file_name"],
+            source=item.get("file_name") or item.get("source") or "unknown",
             page=item.get("page"),
-            text=item["content"],
+            text=item.get("content", ""),
             score=item.get("score"),
         )
-        for item in retrieved[:max(1, min(top_k, 20))]
+        for item in top_results
     ]
+
+    # 3. Fallback if search_pdf_chunks doesn't return a pre-joined "context" string
+    context_text = (search_res.get("context") or "").strip()
+    if not context_text and top_results:
+        context_text = "\n\n".join(
+            f"\n{s.text}"
+            for s in sources
+            if s.text
+        )
 
     messages: List[Dict[str, str]] = [
         {"role": "system", "content": SYSTEM_PROMPT}
@@ -73,6 +85,10 @@ def generate_answer(
         },
     )
 
-    answer = response["message"]["content"].strip()
+    # 4. Works with both ollama dict responses and ChatResponse objects
+    if isinstance(response, dict):
+        answer = response.get("message", {}).get("content", "").strip()
+    else:
+        answer = (response.message.content or "").strip()
 
     return answer or EMPTY_RESPONSE_ANSWER, sources

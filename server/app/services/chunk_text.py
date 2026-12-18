@@ -1,5 +1,20 @@
 import re
 
+def clean_content(text: str) -> str:
+        # Remove layout markers and table wrappers
+        text = re.sub(r"-{2,}\s*(?:LEFT|RIGHT)\s*SIDE\s*-{2,}", " ", text, flags=re.IGNORECASE)
+        text = re.sub(r"\[/?(?:END\s+)?TABLE(?:\s+\d+)?\]", " ", text, flags=re.IGNORECASE)
+        text = re.sub(r"\bRow\s+\d+\s*:\s*\|?", " ", text)
+        text = text.replace("|", " ")
+
+        # Optional: strip obvious OCR garbage runs (keeps normal punctuation/currency)
+        text = re.sub(r"[~•·▪◦■]+", " ", text)
+        text = re.sub(r"(?:\s+[^\w\s₹$.,:/()-]{2,}){2,}", " ", text)
+
+        # Collapse all newlines, tabs, and repeated spaces into single spaces
+        text = re.sub(r"\s+", " ", text)
+        return text.strip()
+    
 
 def create_chunks(
     raw_text: str,
@@ -106,10 +121,13 @@ def create_chunks(
         unique_chunks = []
         seen = set()
         for chunk in chunks:
-            key = re.sub(r"\s+", " ", chunk).strip()
+            cleaned = clean_content(chunk)
+            if not cleaned:
+                continue
+            key = cleaned.lower()
             if key not in seen:
                 seen.add(key)
-                unique_chunks.append(chunk)
+                unique_chunks.append(cleaned)
         return unique_chunks
 
     all_chunks = []

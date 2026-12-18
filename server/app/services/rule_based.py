@@ -14,7 +14,8 @@ _STOPWORDS = {
 }
 
 _QA_SPLIT_RE = re.compile(r"(?=\bQ\.\s*)", re.IGNORECASE)
-_ANS_SPLIT_RE = re.compile(r"\bAns\.\s*", re.IGNORECASE)
+# Match "Ans." or "Ans:" (with optional spaces)
+_ANS_SPLIT_RE = re.compile(r"\bAns\s*[.]\s*", re.IGNORECASE)
 _NEXT_Q_RE = re.compile(r"\bQ\.\s*", re.IGNORECASE)
 _CHUNK_ID_RE = re.compile(r"page_(\d+)_part_(\d+)")
 
@@ -86,7 +87,9 @@ def _is_empty_or_header_only(text: str) -> bool:
     return len(re.findall(r"[A-Za-z0-9]", stripped)) < 15
 
 
-def _build_sequential_map(sources: Sequence[Any]) -> Tuple[List[Tuple[Tuple[int, int], str]], dict[Tuple[int, int], int]]:
+def _build_sequential_map(
+    sources: Sequence[Any],
+) -> Tuple[List[Tuple[Tuple[int, int], str]], dict[Tuple[int, int], int]]:
     """Build sorted (page, part) -> text sequence for exact neighbor stitching."""
     by_key: dict[Tuple[int, int], str] = {}
     for idx, src in enumerate(sources):
@@ -100,6 +103,13 @@ def _build_sequential_map(sources: Sequence[Any]) -> Tuple[List[Tuple[Tuple[int,
     return ordered, pos
 
 
+def _clean_answer_tail(text: str) -> str:
+    cleaned = _normalize_text(text)
+    cleaned = re.sub(r"(?<=[.!?])\s+\d+\s*$", "", cleaned)
+    cleaned = re.sub(r"\s+\d+\s+(?=[A-Z])", " ", cleaned).strip()
+    return cleaned
+
+
 def _extract_best_qa_answer(
     query: str,
     best_src: Any,
@@ -109,46 +119,62 @@ def _extract_best_qa_answer(
     _, best_page, best_text, _, best_cid = _source_meta(best_src, 0)
     best_key = _chunk_key_from_id(best_cid, best_page)
 
+    ordered, pos = _build_sequential_map(all_sources)
+    start_idx = pos.get(best_key, -1)
+
     blocks = _QA_SPLIT_RE.split(best_text)
     best_ans = ""
     best_overlap = -1
     best_block_idx = -1
+    needs_next_chunk_ans = False
 
     for i, block in enumerate(blocks):
         parts = _ANS_SPLIT_RE.split(block, maxsplit=1)
-        if len(parts) != 2:
-            continue
-        question_part, answer_part = parts
-        q_overlap = len(q_terms & set(_tokens(question_part)))
-        if q_overlap > best_overlap:
-            best_overlap = q_overlap
-            best_ans = answer_part
-            best_block_idx = i
+        if len(parts) == 2:
+            question_part, answer_part = parts
+            q_overlap = len(q_terms & set(_tokens(question_part)))
+            if q_overlap > best_overlap:
+                best_overlap = q_overlap
+                best_ans = answer_part.strip()
+                best_block_idx = i
+                # If nothing follows "Ans." in this chunk, the answer begins at the start of the next chunk
+                needs_next_chunk_ans = not bool(best_ans)
+        elif i == len(blocks) - 1 and re.search(r"\bQ\.\s*", block, re.IGNORECASE):
+            # Question itself ends at the chunk boundary (no "Ans." yet)
+            q_overlap = len(q_terms & set(_tokens(block)))
+            if q_overlap > best_overlap:
+                best_overlap = q_overlap
+                best_ans = ""
+                best_block_idx = i
+                needs_next_chunk_ans = True
 
-    if not best_ans or best_overlap < 1:
+    if best_overlap < 1 or (not best_ans and not needs_next_chunk_ans):
         cleaned = _normalize_text(best_text)
         return re.sub(r"\s+\d+\s*$", "", cleaned)[:450]
 
-    # Stitch across consecutive page/part chunks when the answer continues past the chunk
-    ordered, pos = _build_sequential_map(all_sources)
-    start_idx = pos.get(best_key, -1)
-
-    if start_idx != -1 and best_block_idx == len(blocks) - 1:
+    # Stitch from the next sequential chunk(s) whenever the answer starts or continues there
+    if start_idx != -1 and (needs_next_chunk_ans or best_block_idx == len(blocks) - 1):
         for _, nxt_text in ordered[start_idx + 1 :]:
             if _is_empty_or_header_only(nxt_text) or _is_noisy_table(nxt_text):
                 continue
-            nxt_clean_side = re.sub(r"---\s*(LEFT|RIGHT)\s*SIDE\s*---", " ", nxt_text)
-            q_match = _NEXT_Q_RE.search(nxt_clean_side)
-            if q_match:
-                best_ans += " " + nxt_clean_side[: q_match.start()]
-                break
-            best_ans += " " + nxt_clean_side
+            nxt_clean = re.sub(r"---\s*(LEFT|RIGHT)\s*SIDE\s*---", " ", nxt_text)
 
-    cleaned = _normalize_text(best_ans)
-    # Drop trailing standalone page numbers (e.g., "... settlement. 5")
-    cleaned = re.sub(r"(?<=[.!?])\s+\d+\s*$", "", cleaned)
-    cleaned = re.sub(r"\s+\d+\s+(?=[A-Z])", " ", cleaned).strip()
-    return cleaned
+            # Stop at the next question in the continuation chunk
+            q_match = _NEXT_Q_RE.search(nxt_clean)
+            segment = nxt_clean[: q_match.start()] if q_match else nxt_clean
+
+            # Only strip a leading "Ans." / "Ans:" if the previous chunk didn't already have it
+            if needs_next_chunk_ans and not best_ans:
+                ans_match = _ANS_SPLIT_RE.search(segment)
+                if ans_match:
+                    segment = segment[ans_match.end() :]
+                needs_next_chunk_ans = False
+
+            best_ans = (best_ans + " " + segment).strip()
+            if q_match:
+                break
+
+    return _clean_answer_tail(best_ans)
 
 
 def _score_chunks(query: str, sources: Sequence[Any]) -> List[Tuple[float, int, Any]]:
@@ -175,7 +201,7 @@ def _score_chunks(query: str, sources: Sequence[Any]) -> List[Tuple[float, int, 
                 idf = math.log((n_docs + 1) / (df[term] + 1)) + 1.0
                 tfidf += (1.0 + math.log(tf[term])) * idf
 
-        has_qa = bool(re.search(r"\bQ\.\s*", raw_text) and re.search(r"\bAns\.\s*", raw_text))
+        has_qa = bool(re.search(r"\bQ\.\s*", raw_text) and _ANS_SPLIT_RE.search(raw_text))
         qa_bonus = 2.5 if has_qa else 0.0
         empty_penalty = -10.0 if _is_empty_or_header_only(raw_text) else 0.0
         table_penalty = -5.0 if _is_noisy_table(raw_text) else 0.0

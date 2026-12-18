@@ -43,7 +43,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             </div>
             <div>
               <p className="text-sm font-semibold tracking-tight text-zinc-900 dark:text-zinc-100">
-                Paperless
+                PDF RAG
               </p>
               <p className="text-[10px] text-zinc-400">Document intelligence</p>
             </div>
@@ -174,7 +174,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                         onClick={() => onDeleteSession(session.id)}
                         aria-label={`Delete ${session.title}`}
                         title="Delete conversation"
-                        className="shrink-0 rounded-md p-1.5 text-zinc-400 opacity-100 transition hover:bg-red-50 hover:text-red-500 dark:hover:bg-red-950/40 sm:opacity-0 sm:group-hover:opacity-100 sm:focus:opacity-100"
+                        className="shrink-0 rounded-md p-1.5 text-zinc-400 opacity-100 transition cursor-pointer hover:bg-red-50 hover:text-red-500 dark:hover:bg-red-950/40 sm:opacity-0 sm:group-hover:opacity-100 sm:focus:opacity-100"
                       >
                         <svg
                           viewBox="0 0 24 24"

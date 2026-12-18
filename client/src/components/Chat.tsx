@@ -10,7 +10,9 @@ interface ChatProps {
   onSendMessage?: (
     text: string,
     mode: ResponseMode,
-  ) => Promise<{ answer: string; sources?: Message["sources"] }> | { answer: string; sources?: Message["sources"] };
+  ) =>
+    | Promise<{ answer: string; sources?: Message["sources"] }>
+    | { answer: string; sources?: Message["sources"] };
   onNewChat?: () => void;
   onToggleSidebar?: () => void;
   isGuest?: boolean;
@@ -184,13 +186,11 @@ export const Chat: React.FC<ChatProps> = ({
     }
 
     try {
-      const reply = await onSendMessage(
-        text,
-        isGuest ? "rule" : responseMode,
-      );
-      const response = typeof reply === "string"
-        ? { answer: reply, sources: undefined }
-        : reply;
+      const reply = await onSendMessage(text, isGuest ? "rule" : responseMode);
+      const response =
+        typeof reply === "string"
+          ? { answer: reply, sources: undefined }
+          : reply;
 
       const assistantMessage: Message = {
         id: getNextId(),
@@ -277,7 +277,7 @@ export const Chat: React.FC<ChatProps> = ({
           {onNewChat && (
             <button
               onClick={onNewChat}
-              className="rounded-lg border border-zinc-200 px-3 py-2 text-xs font-medium text-zinc-600 transition hover:border-zinc-300 hover:bg-zinc-50 dark:border-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-900"
+              className="rounded-lg border cursor-pointer border-zinc-200 px-3 py-2 text-xs font-medium text-zinc-600 transition hover:border-zinc-300 hover:bg-zinc-50 dark:border-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-900"
             >
               + New chat
             </button>
@@ -287,7 +287,7 @@ export const Chat: React.FC<ChatProps> = ({
               onClick={() => void onLogout()}
               title={userEmail}
               aria-label={`Sign out ${userEmail ?? ""}`}
-              className="rounded-lg border border-zinc-200 px-3 py-2 text-xs font-medium text-zinc-600 transition hover:border-zinc-300 hover:bg-zinc-50 dark:border-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-900"
+              className="rounded-lg border cursor-pointer border-zinc-200 px-3 py-2 text-xs font-medium text-zinc-600 transition hover:border-zinc-300 hover:bg-zinc-50 dark:border-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-900"
             >
               Sign out
             </button>
@@ -295,7 +295,7 @@ export const Chat: React.FC<ChatProps> = ({
           {onSignIn && (
             <button
               onClick={onSignIn}
-              className="rounded-lg bg-zinc-900 px-3 py-2 text-xs font-medium text-white transition hover:bg-zinc-700 dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-200"
+              className="rounded-lg bg-zinc-900 cursor-pointer px-3 py-2 text-xs font-medium text-white transition hover:bg-zinc-700 dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-200"
             >
               Sign in
             </button>
@@ -379,35 +379,38 @@ export const Chat: React.FC<ChatProps> = ({
                     </div>
 
                     {!isUser &&
-                      message.sources &&
-                      message.sources.length > 0 && (
-                        <div className="mt-4 rounded-xl border border-zinc-200 bg-white p-3 dark:border-zinc-800 dark:bg-zinc-900/50">
-                          <p className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
-                            Sources · {message.sources.length}
-                          </p>
+                      (() => {
+                        const topSource = (message.sources ?? [])
+                          .filter(
+                            (s) =>
+                              typeof s.score === "number" && s.score >= 0.4,
+                          )
+                          .reduce<
+                            NonNullable<Message["sources"]>[number] | null
+                          >((best, curr) => (!best || (curr.score ?? 0) > (best.score ?? 0) ? curr : best), null);
 
-                          <div className="space-y-2">
-                            {message.sources.map((source, index) => (
-                              <div
-                                key={`${source.source ?? "source"}-${index}`}
-                                className="flex items-center justify-between gap-3 text-xs"
-                              >
-                                <span className="min-w-0 truncate text-zinc-600 dark:text-zinc-300">
-                                  {source.source ||
-                                    `Document source ${index + 1}`}
-                                  {source.page != null &&
-                                    ` · Page ${source.page}`}
+                        if (!topSource) return null;
+
+                        return (
+                          <div className="mt-4 rounded-xl border border-zinc-200 bg-white p-3 dark:border-zinc-800 dark:bg-zinc-900/50">
+                            <p className="mb-2 text-[11px] font-semibold tracking-wider text-zinc-600">
+                              Source
+                            </p>
+                            <div className="flex items-center justify-between gap-3 text-xs">
+                              <span className="min-w-0 truncate text-zinc-600 dark:text-zinc-300">
+                                {topSource.source || "Document source"}
+                                {topSource.page != null &&
+                                  ` · Page ${topSource.page}`}
+                              </span>
+                              {typeof topSource.score === "number" && (
+                                <span className="shrink-0 text-zinc-400">
+                                  {(topSource.score * 100).toFixed(0)}%
                                 </span>
-                                {typeof source.score === "number" && (
-                                  <span className="shrink-0 text-zinc-400">
-                                    {(source.score * 100).toFixed(0)}%
-                                  </span>
-                                )}
-                              </div>
-                            ))}
+                              )}
+                            </div>
                           </div>
-                        </div>
-                      )}
+                        );
+                      })()}
                   </div>
                 </article>
               );
@@ -457,69 +460,71 @@ export const Chat: React.FC<ChatProps> = ({
                 </p>
               ) : (
                 <div className="flex items-center gap-6">
-                <button
-                  type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  disabled={uploading || isLoading}
-                  aria-label="Upload PDF"
-                  title="Upload PDF"
-                  className="flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium text-zinc-500 transition hover:bg-zinc-100 hover:text-zinc-900 disabled:opacity-40 dark:hover:bg-zinc-800 dark:hover:text-white"
-                >
-                  <div className="flex">
-                    <BsPaperclip className="h-4 w-4" />
-                    <span>{uploading ? "Uploading..." : "Attach PDF"}</span>
-                  </div>
-                </button>
-                {/* Files */}
-                <div className="flex justify-center items-center max-h-24 flex-wrap gap-2 overflow-y-auto ">
-                  {/* <span className="text-red-500 text-[12px]">PDFs: </span> */}
-                  {!filesLoading ? (
-                    <div className="flex ">
-                      {availableFiles.length === 0 ? (
-                        <p className="text-xs text-zinc-400">
-                          No documents uploaded yet.
-                        </p>
-                      ) : (
-                        availableFiles.map((file, index) => {
-                          const filename = String(file.file_name ?? file.name);
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    disabled={uploading || isLoading}
+                    aria-label="Upload PDF"
+                    title="Upload PDF"
+                    className="flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium text-zinc-500 transition hover:bg-zinc-100 hover:text-zinc-900 disabled:opacity-40 dark:hover:bg-zinc-800 dark:hover:text-white"
+                  >
+                    <div className="flex">
+                      <BsPaperclip className="h-4 w-4" />
+                      <span>{uploading ? "Uploading..." : "Attach PDF"}</span>
+                    </div>
+                  </button>
+                  {/* Files */}
+                  <div className="flex justify-center items-center max-h-24 flex-wrap gap-2 overflow-y-auto ">
+                    {/* <span className="text-red-500 text-[12px]">PDFs: </span> */}
+                    {!filesLoading ? (
+                      <div className="flex ">
+                        {availableFiles.length === 0 ? (
+                          <p className="text-xs text-zinc-400">
+                            No documents uploaded yet.
+                          </p>
+                        ) : (
+                          availableFiles.map((file, index) => {
+                            const filename = String(
+                              file.file_name ?? file.name,
+                            );
 
-                          return (
-                            <div
-                              key={String(file.id ?? filename ?? index)}
-                              className="flex items-center gap-2 rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-2 text-xs dark:border-zinc-800 dark:bg-zinc-900"
-                            >
-                              <span className="max-w-[180px] truncate text-zinc-600 dark:text-zinc-300">
-                                {filename}
-                              </span>
-
-                              <button
-                                onClick={() => handleDeleteFile(filename)}
-                                title="Delete PDF"
-                                className="text-zinc-400 hover:text-red-500"
+                            return (
+                              <div
+                                key={String(file.id ?? filename ?? index)}
+                                className="flex items-center gap-2 rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-2 text-xs dark:border-zinc-800 dark:bg-zinc-900"
                               >
-                                ✕
-                              </button>
-                            </div>
-                          );
-                        })
-                      )}
-                    </div>
-                  ) : (
-                    <div className="flex items-center items-center">
-                      <span className="text-gray-500 text-[14px]">
-                        Loading...
-                      </span>
-                    </div>
-                  )}
-                </div>
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept=".pdf,application/pdf"
-                  onChange={handlePDFUpload}
-                  disabled={uploading || isLoading}
-                  className="hidden"
-                />
+                                <span className="max-w-[180px] truncate text-zinc-600 dark:text-zinc-300">
+                                  {filename}
+                                </span>
+
+                                <button
+                                  onClick={() => handleDeleteFile(filename)}
+                                  title="Delete PDF"
+                                  className="text-zinc-400 hover:text-red-500"
+                                >
+                                  ✕
+                                </button>
+                              </div>
+                            );
+                          })
+                        )}
+                      </div>
+                    ) : (
+                      <div className="flex items-center items-center">
+                        <span className="text-gray-500 text-[14px]">
+                          Loading...
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept=".pdf,application/pdf"
+                    onChange={handlePDFUpload}
+                    disabled={uploading || isLoading}
+                    className="hidden"
+                  />
                 </div>
               )}
 
@@ -557,7 +562,7 @@ export const Chat: React.FC<ChatProps> = ({
                   onClick={() => handleSend()}
                   disabled={!input.trim() || isLoading || uploading}
                   aria-label="Send message"
-                  className="flex h-9 w-9 items-center justify-center rounded-xl bg-zinc-900 text-white transition hover:bg-zinc-700 disabled:cursor-not-allowed disabled:opacity-30 dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-200"
+                  className="flex h-9 w-9 items-center cursor-pointer justify-center rounded-xl bg-zinc-900 text-white transition hover:bg-zinc-700 disabled:cursor-not-allowed disabled:opacity-30 dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-200"
                 >
                   <svg
                     viewBox="0 0 24 24"
