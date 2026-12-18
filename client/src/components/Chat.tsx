@@ -13,6 +13,10 @@ interface ChatProps {
   ) => Promise<{ answer: string; sources?: Message["sources"] }> | { answer: string; sources?: Message["sources"] };
   onNewChat?: () => void;
   onToggleSidebar?: () => void;
+  isGuest?: boolean;
+  onSignIn?: () => void;
+  userEmail?: string;
+  onLogout?: () => Promise<void>;
   placeholder?: string;
   title?: string;
 }
@@ -30,11 +34,17 @@ export const Chat: React.FC<ChatProps> = ({
   onSendMessage,
   onNewChat,
   onToggleSidebar,
+  isGuest = false,
+  onSignIn,
+  userEmail,
+  onLogout,
   placeholder = "Ask anything about your documents...",
   title = "PDF Assistant",
 }) => {
   const [input, setInput] = useState("");
-  const [responseMode, setResponseMode] = useState<ResponseMode>("ai");
+  const [responseMode, setResponseMode] = useState<ResponseMode>(
+    isGuest ? "rule" : "ai",
+  );
   const [isLoading, setIsLoading] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [toast, setToast] = useState<Toast>(null);
@@ -109,12 +119,14 @@ export const Chat: React.FC<ChatProps> = ({
   };
 
   useEffect(() => {
+    if (isGuest) return;
+
     const timer = setTimeout(() => {
       fetchFiles();
     }, 0);
 
     return () => clearTimeout(timer);
-  }, []);
+  }, [isGuest]);
 
   const handlePDFUpload = async (
     event: React.ChangeEvent<HTMLInputElement>,
@@ -172,7 +184,10 @@ export const Chat: React.FC<ChatProps> = ({
     }
 
     try {
-      const reply = await onSendMessage(text, responseMode);
+      const reply = await onSendMessage(
+        text,
+        isGuest ? "rule" : responseMode,
+      );
       const response = typeof reply === "string"
         ? { answer: reply, sources: undefined }
         : reply;
@@ -258,14 +273,34 @@ export const Chat: React.FC<ChatProps> = ({
           </div>
         </div>
 
-        {onNewChat && (
-          <button
-            onClick={onNewChat}
-            className="rounded-lg border border-zinc-200 px-3 py-2 text-xs font-medium text-zinc-600 transition hover:border-zinc-300 hover:bg-zinc-50 dark:border-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-900"
-          >
-            + New chat
-          </button>
-        )}
+        <div className="flex items-center gap-2">
+          {onNewChat && (
+            <button
+              onClick={onNewChat}
+              className="rounded-lg border border-zinc-200 px-3 py-2 text-xs font-medium text-zinc-600 transition hover:border-zinc-300 hover:bg-zinc-50 dark:border-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-900"
+            >
+              + New chat
+            </button>
+          )}
+          {onLogout && (
+            <button
+              onClick={() => void onLogout()}
+              title={userEmail}
+              aria-label={`Sign out ${userEmail ?? ""}`}
+              className="rounded-lg border border-zinc-200 px-3 py-2 text-xs font-medium text-zinc-600 transition hover:border-zinc-300 hover:bg-zinc-50 dark:border-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-900"
+            >
+              Sign out
+            </button>
+          )}
+          {onSignIn && (
+            <button
+              onClick={onSignIn}
+              className="rounded-lg bg-zinc-900 px-3 py-2 text-xs font-medium text-white transition hover:bg-zinc-700 dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-200"
+            >
+              Sign in
+            </button>
+          )}
+        </div>
       </header>
 
       {/* Messages */}
@@ -287,8 +322,9 @@ export const Chat: React.FC<ChatProps> = ({
               </h2>
 
               <p className="mt-3 max-w-md text-sm leading-6 text-zinc-500">
-                Upload a document and ask questions. Get focused answers based
-                on your documents.
+                {isGuest
+                  ? "Ask a question to get a fast, rule-based answer. Sign in to use the AI model or upload documents."
+                  : "Upload a document and ask questions. Get focused answers based on your documents."}
               </p>
             </div>
 
@@ -415,7 +451,12 @@ export const Chat: React.FC<ChatProps> = ({
             />
 
             <div className="flex items-center justify-between px-1 pb-1">
-              <div className="flex items-center gap-6">
+              {isGuest ? (
+                <p className="px-3 py-2 text-xs font-medium text-zinc-500">
+                  Guest mode · Rule-based only
+                </p>
+              ) : (
+                <div className="flex items-center gap-6">
                 <button
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
@@ -479,35 +520,38 @@ export const Chat: React.FC<ChatProps> = ({
                   disabled={uploading || isLoading}
                   className="hidden"
                 />
-              </div>
+                </div>
+              )}
 
               <div className="flex shrink-0 items-center gap-2">
-                <div
-                  aria-label="Response mode"
-                  className="flex items-center rounded-xl border border-zinc-200 bg-zinc-50 p-0.5 dark:border-zinc-700 dark:bg-zinc-800/70"
-                  role="group"
-                >
-                  {(
-                    [
-                      ["ai", "AI model"],
-                      ["rule", "Rule-based"],
-                    ] as const
-                  ).map(([mode, label]) => (
-                    <button
-                      key={mode}
-                      type="button"
-                      aria-pressed={responseMode === mode}
-                      onClick={() => setResponseMode(mode)}
-                      className={`rounded-[9px] px-2.5 py-1.5 text-[11px] font-medium transition ${
-                        responseMode === mode
-                          ? "bg-white text-zinc-900 shadow-sm ring-1 ring-zinc-200/70 dark:bg-zinc-700 dark:text-white dark:ring-zinc-600"
-                          : "text-zinc-500 hover:text-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-100"
-                      }`}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
+                {!isGuest && (
+                  <div
+                    aria-label="Response mode"
+                    className="flex items-center rounded-xl border border-zinc-200 bg-zinc-50 p-0.5 dark:border-zinc-700 dark:bg-zinc-800/70"
+                    role="group"
+                  >
+                    {(
+                      [
+                        ["ai", "AI model"],
+                        ["rule", "Rule-based"],
+                      ] as const
+                    ).map(([mode, label]) => (
+                      <button
+                        key={mode}
+                        type="button"
+                        aria-pressed={responseMode === mode}
+                        onClick={() => setResponseMode(mode)}
+                        className={`rounded-[9px] px-2.5 py-1.5 text-[11px] font-medium transition ${
+                          responseMode === mode
+                            ? "bg-white text-zinc-900 shadow-sm ring-1 ring-zinc-200/70 dark:bg-zinc-700 dark:text-white dark:ring-zinc-600"
+                            : "text-zinc-500 hover:text-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-100"
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                )}
 
                 <button
                   onClick={() => handleSend()}

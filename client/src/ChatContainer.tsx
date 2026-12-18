@@ -1,8 +1,9 @@
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Chat, { type ResponseMode } from "./components/Chat";
 import Sidebar from "./components/Sidebar";
 import type { ChatSession, Message } from "./types/chat";
+import type { AuthUser } from "./service/api";
 
 import {
   askQuestion,
@@ -13,7 +14,19 @@ import {
   type AnswerMethod,
 } from "./service/api";
 
-const ChatContainer = () => {
+interface ChatContainerProps {
+  user: AuthUser | null;
+  isGuest: boolean;
+  onLogout?: () => Promise<void>;
+  onExitGuest: () => void;
+}
+
+const ChatContainer = ({
+  user,
+  isGuest,
+  onLogout,
+  onExitGuest,
+}: ChatContainerProps) => {
   const [sessions, setSessions] = useState<ChatSession[]>([]);
   const [activeSessionId, setActiveSessionId] = useState("");
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
@@ -57,7 +70,19 @@ const ChatContainer = () => {
   // Create conversation
   const [isCreatingChat, setIsCreatingChat] = useState(false);
 
-  const handleNewChat = async () => {
+  const handleNewChat = useCallback(async () => {
+    if (isGuest) {
+      const newSession: ChatSession = {
+        id: `guest-${crypto.randomUUID()}`,
+        title: "Guest chat",
+        messages: [],
+        updatedAt: new Date().toISOString(),
+      };
+      setSessions((prev) => [newSession, ...prev]);
+      setActiveSession(newSession.id);
+      return;
+    }
+
     if (isCreatingChat) return;
 
     try {
@@ -84,7 +109,7 @@ const ChatContainer = () => {
     } finally {
       setIsCreatingChat(false);
     }
-  };
+  }, [isCreatingChat, isGuest]);
 
   // Initialize conversations
   useEffect(() => {
@@ -93,6 +118,18 @@ const ChatContainer = () => {
 
     const initialize = async () => {
       try {
+        if (isGuest) {
+          const guestSession: ChatSession = {
+            id: `guest-${crypto.randomUUID()}`,
+            title: "Guest chat",
+            messages: [],
+            updatedAt: new Date().toISOString(),
+          };
+          setSessions([guestSession]);
+          setActiveSession(guestSession.id);
+          return;
+        }
+
         const data = await getChatSessions();
 
         const loadedSessions: ChatSession[] = data.chats.map((chat) => ({
@@ -118,12 +155,12 @@ const ChatContainer = () => {
     };
 
     initialize();
-  }, []);
+  }, [handleNewChat, isGuest]);
 
   // Select conversation
   const handleSelectSession = async (sessionId: string) => {
     setActiveSession(sessionId);
-    await loadHistory(sessionId);
+    if (!isGuest) await loadHistory(sessionId);
   };
 
   // Send message
@@ -137,9 +174,15 @@ const ChatContainer = () => {
       throw new Error("No active conversation");
     }
 
-    const method: AnswerMethod = mode === "ai" ? "llm" : "rule_based";
+    const method: AnswerMethod =
+      isGuest || mode === "rule" ? "rule_based" : "llm";
     const topK = 5;
-    const data = await askQuestion(message, sessionId, topK, method);
+    const data = await askQuestion(
+      message,
+      isGuest ? undefined : sessionId,
+      topK,
+      method,
+    );
     return {
       answer: data.answer,
       sources: (data.sources ?? []).slice(0, topK),
@@ -175,14 +218,15 @@ const ChatContainer = () => {
   // Delete conversation
   const handleDeleteSession = async (id: string) => {
     try {
-      await deleteChatSession(id);
+      if (!isGuest) await deleteChatSession(id);
 
       const remaining = sessions.filter((session) => session.id !== id);
       setSessions(remaining);
 
       if (activeSessionIdRef.current === id) {
         if (remaining.length > 0) {
-          await handleSelectSession(remaining[0].id);
+          if (isGuest) setActiveSession(remaining[0].id);
+          else await handleSelectSession(remaining[0].id);
         } else {
           setActiveSession("");
           await handleNewChat();
@@ -273,6 +317,10 @@ const ChatContainer = () => {
           onSendMessage={handleSend}
           onNewChat={handleNewChat}
           onToggleSidebar={() => setIsSidebarOpen((prev) => !prev)}
+          isGuest={isGuest}
+          onSignIn={isGuest ? onExitGuest : undefined}
+          userEmail={user?.email}
+          onLogout={onLogout}
         />
       </main>
     </div>

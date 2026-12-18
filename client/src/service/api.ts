@@ -2,14 +2,61 @@ import type { SourceChunk } from "../types/chat";
 
 const API_URL = import.meta.env.VITE_API_URL || "http://127.0.0.1:8001";
 
+export class ApiError extends Error {
+  readonly status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+  }
+}
+
 async function handleResponse<T>(response: Response): Promise<T> {
   if (!response.ok) {
-    const error = await response.json().catch(() => ({}));
-    throw new Error(error.detail || `Server error: ${response.status}`);
+    const error: { detail?: string } = await response.json().catch(() => ({}));
+    throw new ApiError(
+      error.detail || `Server error: ${response.status}`,
+      response.status,
+    );
   }
 
+  if (response.status === 204) return undefined as T;
   return response.json();
 }
+
+const apiFetch = (input: string, init?: RequestInit) =>
+  fetch(input, { ...init, credentials: "include" });
+
+export interface AuthUser {
+  id: string;
+  email: string;
+}
+
+export const getCurrentUser = async (): Promise<AuthUser> => {
+  const response = await apiFetch(`${API_URL}/api/v1/auth/me`);
+  return handleResponse<AuthUser>(response);
+};
+
+export const authenticate = async (
+  mode: "login" | "signup",
+  email: string,
+  password: string,
+): Promise<AuthUser> => {
+  const response = await apiFetch(`${API_URL}/api/v1/auth/${mode}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email, password }),
+  });
+  return handleResponse<AuthUser>(response);
+};
+
+export const logout = async (): Promise<void> => {
+  const response = await apiFetch(`${API_URL}/api/v1/auth/logout`, {
+    method: "POST",
+  });
+  await handleResponse<void>(response);
+};
 
 export interface UploadResponse {
   filename: string;
@@ -21,7 +68,7 @@ export const uploadPDF = async (file: File): Promise<UploadResponse> => {
   const formData = new FormData();
   formData.append("file", file);
 
-  const response = await fetch(`${API_URL}/api/v1/ingest`, {
+  const response = await apiFetch(`${API_URL}/api/v1/ingest`, {
     method: "POST",
     body: formData,
   });
@@ -30,7 +77,7 @@ export const uploadPDF = async (file: File): Promise<UploadResponse> => {
 };
 
 export const createNewChat = async (): Promise<{ session_id: string }> => {
-  const response = await fetch(`${API_URL}/api/v1/chats/new`, {
+  const response = await apiFetch(`${API_URL}/api/v1/chats/new`, {
     method: "POST",
   });
 
@@ -38,7 +85,7 @@ export const createNewChat = async (): Promise<{ session_id: string }> => {
 };
 
 export const getChatSessions = async () => {
-  const response = await fetch(`${API_URL}/api/v1/chats`);
+  const response = await apiFetch(`${API_URL}/api/v1/chats`);
   return handleResponse<{
     chats: {
       session_id: string;
@@ -49,7 +96,7 @@ export const getChatSessions = async () => {
 };
 
 export const getChatHistory = async (sessionId: string) => {
-  const response = await fetch(
+  const response = await apiFetch(
     `${API_URL}/api/v1/chats/${encodeURIComponent(sessionId)}`,
   );
 
@@ -66,7 +113,7 @@ export const getChatHistory = async (sessionId: string) => {
 };
 
 export const deleteChatSession = async (sessionId: string) => {
-  const response = await fetch(
+  const response = await apiFetch(
     `${API_URL}/api/v1/chats/${encodeURIComponent(sessionId)}`,
     { method: "DELETE" },
   );
@@ -81,7 +128,7 @@ export interface AvailableFile {
 export type AnswerMethod = "llm" | "rule_based";
 
 export const getFiles = async (): Promise<AvailableFile[]> => {
-  const response = await fetch(`${API_URL}/api/v1/files/`);
+  const response = await apiFetch(`${API_URL}/api/v1/files/`);
   const data = await handleResponse<
     AvailableFile[] | { files: AvailableFile[] }
   >(response);
@@ -90,7 +137,7 @@ export const getFiles = async (): Promise<AvailableFile[]> => {
 };
 
 export const deleteFile = async (filename: string): Promise<void> => {
-  const response = await fetch(
+  const response = await apiFetch(
     `${API_URL}/api/v1/files/${encodeURIComponent(filename)}`,
     {
       method: "DELETE",
@@ -102,18 +149,18 @@ export const deleteFile = async (filename: string): Promise<void> => {
 
 export const askQuestion = async (
   query: string,
-  sessionId: string,
+  sessionId: string | undefined,
   top_k = 5,
   method: AnswerMethod = "llm",
 ) => {
   const params = new URLSearchParams({
     query,
-    session_id: sessionId,
     top_k: String(top_k),
     method: String(method)
   });
+  if (sessionId) params.set("session_id", sessionId);
 
-  const response = await fetch(`${API_URL}/api/v1/ask?${params.toString()}`, {
+  const response = await apiFetch(`${API_URL}/api/v1/ask?${params.toString()}`, {
     method: "POST",
   });
 
@@ -121,6 +168,6 @@ export const askQuestion = async (
     query: string;
     answer: string;
     sources?: SourceChunk[];
-    session_id: string;
+    session_id?: string | null;
   }>(response);
 };

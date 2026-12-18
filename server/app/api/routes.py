@@ -1,7 +1,7 @@
 import shutil
 from pathlib import Path
 from typing import Literal, Optional
-from fastapi import APIRouter, UploadFile, File, HTTPException, Query
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from starlette.concurrency import run_in_threadpool
 from app.schemas import QueryResponse, UploadResponse
 from app.services.pdf_to_text import extract_pdf_to_string
@@ -12,12 +12,14 @@ from app.services.chunk_text import create_chunks
 from app.services.vector_db import list_stored_files
 from app.services.vector_db import delete_pdf
 from app.services.chat_db import (
-    create_session_id,
+    create_chat_session,
     save_message,
     get_chat_history,
     list_chat_sessions,
     delete_chat_session,
+    user_owns_chat_session,
 )
+from app.api.auth_routes import current_user, optional_user
 
 router = APIRouter(tags=["RAG"])
 
@@ -26,7 +28,10 @@ UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 
 
 @router.post("/ingest", response_model=UploadResponse)
-async def ingest_pdf(file: UploadFile = File(...)):
+async def ingest_pdf(
+    file: UploadFile = File(...),
+    _: dict[str, str] = Depends(current_user),
+):
     """Upload a PDF, extract and chunk text, and store embeddings."""
     if not file.filename or not file.filename.lower().endswith(".pdf"):
         raise HTTPException(status_code=400, detail="Only PDF files are supported.")
@@ -62,7 +67,7 @@ async def ingest_pdf(file: UploadFile = File(...)):
 
 
 @router.get("/files")
-async def get_stored_files():
+async def get_stored_files(_: dict[str, str] = Depends(current_user)):
     """Returns a list of all PDFs currently indexed in the vector database."""
     try:
         return list_stored_files()
@@ -70,7 +75,9 @@ async def get_stored_files():
         raise HTTPException(status_code=500, detail=str(e))
 
 @router.delete("/files/{filename}")
-async def delete_file_from_db(filename:str):
+async def delete_file_from_db(
+    filename: str, _: dict[str, str] = Depends(current_user)
+):
     try:
         return delete_pdf(file_name=filename)
     except Exception as e:
@@ -78,20 +85,24 @@ async def delete_file_from_db(filename:str):
     
 
 @router.post("/chats/new")
-async def new_chat():
+async def new_chat(user: dict[str, str] = Depends(current_user)):
     """Create a fresh session_id (triggers a new MongoDB collection on first message)."""
-    return {"session_id": create_session_id()}
+    return {"session_id": await create_chat_session(user["id"])}
 
 
 @router.get("/chats")
-async def get_all_chats():
+async def get_all_chats(user: dict[str, str] = Depends(current_user)):
     """List all saved conversations."""
-    return {"chats": await list_chat_sessions()}
+    return {"chats": await list_chat_sessions(user["id"])}
 
 
 @router.get("/chats/{session_id}")
-async def get_single_chat(session_id: str):
+async def get_single_chat(
+    session_id: str, user: dict[str, str] = Depends(current_user)
+):
     """Load full message history for a specific conversation."""
+    if not await user_owns_chat_session(session_id, user["id"]):
+        raise HTTPException(status_code=404, detail="Conversation not found.")
     return {
         "session_id": session_id,
         "messages": await get_chat_history(session_id),
@@ -99,8 +110,12 @@ async def get_single_chat(session_id: str):
 
 
 @router.delete("/chats/{session_id}")
-async def remove_chat(session_id: str):
+async def remove_chat(
+    session_id: str, user: dict[str, str] = Depends(current_user)
+):
     """Delete a conversation's dedicated MongoDB collection."""
+    if not await user_owns_chat_session(session_id, user["id"]):
+        raise HTTPException(status_code=404, detail="Conversation not found.")
     await delete_chat_session(session_id)
     return {"status": "deleted", "session_id": session_id}
 
@@ -112,24 +127,40 @@ async def ask_question(
     session_id: Optional[str] = None,
     top_k: int = Query(default=5, ge=1, le=20),
     method: Literal["llm", "rule_based"] = "llm",
+    user: dict[str, str] | None = Depends(optional_user),
 ):
     if not query.strip():
         raise HTTPException(status_code=400, detail="Query cannot be empty.")
 
-    active_session_id = session_id or create_session_id()
+    if user is None:
+        if method != "rule_based":
+            raise HTTPException(
+                status_code=401,
+                detail="Sign in to use the AI model.",
+            )
+        if session_id:
+            raise HTTPException(
+                status_code=401,
+                detail="Sign in to use saved conversations.",
+            )
+        active_session_id = None
+        past_messages = []
+    else:
+        if session_id:
+            if not await user_owns_chat_session(session_id, user["id"]):
+                raise HTTPException(status_code=404, detail="Conversation not found.")
+            active_session_id = session_id
+        else:
+            active_session_id = await create_chat_session(user["id"])
 
-    try:
-        # 1. Fetch complete previous conversation
         past_messages = await get_chat_history(active_session_id)
-
-        # 2. Save current user message
         await save_message(
             session_id=active_session_id,
             role="user",
             content=query,
         )
 
-        # 3. Generate response using previous conversation
+    try:
         if method == "llm":
             answer, sources = await run_in_threadpool(
                 generate_answer,
@@ -149,13 +180,13 @@ async def ask_question(
 
         sources = sources[:top_k]
 
-        # 4. Save assistant response
-        await save_message(
-            session_id=active_session_id,
-            role="assistant",
-            content=answer,
-            sources=[s.model_dump() for s in sources],
-        )
+        if active_session_id:
+            await save_message(
+                session_id=active_session_id,
+                role="assistant",
+                content=answer,
+                sources=[s.model_dump() for s in sources],
+            )
 
         return QueryResponse(
             query=query,
@@ -164,6 +195,8 @@ async def ask_question(
             session_id=active_session_id,
         )
 
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(
             status_code=500,
