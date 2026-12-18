@@ -63,14 +63,35 @@ def _is_noisy_table(text: str) -> bool:
     return text.lstrip().startswith("[TABLE") and "Row 1:" in text and "Q." not in text
 
 
-def _extract_best_qa_answer(query: str, text: str) -> str:
+_NEXT_Q_RE = re.compile(r"\bQ\.\s*", re.IGNORECASE)
+
+
+def _chunk_sort_key(src: Any) -> Tuple[int, int]:
+    """Order chunks sequentially by (page, part)."""
+    page = src.page if hasattr(src, "page") else src.get("page")
+    text = _source_text(src)
+    # Use chunk_id if available on dict
+    if isinstance(src, dict) and src.get("chunk_id"):
+        m = re.search(r"page_(\d+)_part_(\d+)", str(src["chunk_id"]))
+        if m:
+            return int(m.group(1)), int(m.group(2))
+    return (int(page) if isinstance(page, int) else 9999, 0)
+
+
+def _extract_best_qa_answer(
+    query: str,
+    best_src: Any,
+    all_sources: Sequence[Any],
+) -> str:
     q_terms = set(_tokens(query))
-    blocks = _QA_SPLIT_RE.split(text)
+    best_text = _source_text(best_src)
+    blocks = _QA_SPLIT_RE.split(best_text)
 
     best_ans = ""
     best_overlap = -1
+    best_block_idx = -1
 
-    for block in blocks:
+    for i, block in enumerate(blocks):
         parts = _ANS_SPLIT_RE.split(block, maxsplit=1)
         if len(parts) != 2:
             continue
@@ -78,14 +99,35 @@ def _extract_best_qa_answer(query: str, text: str) -> str:
         q_overlap = len(q_terms & set(_tokens(question_part)))
         if q_overlap > best_overlap:
             best_overlap = q_overlap
-            best_ans = _normalize_text(answer_part)
+            best_ans = answer_part
+            best_block_idx = i
 
-    if best_ans and best_overlap >= 1:
-        return best_ans
+    if not best_ans or best_overlap < 1:
+        return re.sub(r"\s+\d+\s*$", "", _normalize_text(best_text))[:450]
 
-    cleaned = _normalize_text(text)
-    return cleaned[:450]
+    # If this was the last Q&A block in the chunk, stitch following chunk(s)
+    # until the next "Q." appears.
+    if best_block_idx == len(blocks) - 1:
+        ordered = sorted(all_sources, key=_chunk_sort_key)
+        try:
+            start_pos = next(idx for idx, s in enumerate(ordered) if s is best_src)
+        except StopIteration:
+            start_pos = -1
 
+        if start_pos != -1:
+            for nxt in ordered[start_pos + 1 :]:
+                nxt_text = _source_text(nxt)
+                nxt_text_no_side = re.sub(r"---\s*(LEFT|RIGHT)\s*SIDE\s*---", " ", nxt_text)
+                q_match = _NEXT_Q_RE.search(nxt_text_no_side)
+                if q_match:
+                    best_ans += " " + nxt_text_no_side[: q_match.start()]
+                    break
+                best_ans += " " + nxt_text_no_side
+
+    cleaned = _normalize_text(best_ans)
+    # Remove standalone page numbers like "5", "6" left at chunk boundaries
+    cleaned = re.sub(r"\s+\d+\s*(?=$|[A-Z])", " ", cleaned).strip()
+    return cleaned
 
 def _score_chunks(query: str, sources: Sequence[Any]) -> List[Tuple[float, int, Any]]:
     q_tokens = _tokens(query)
@@ -170,7 +212,9 @@ def generate_rule_based_answer(
         )
 
     top_text = ranked_sources[0].text or ""
-    extracted_answer = _extract_best_qa_answer(cleaned_query, top_text)
+    top_src = scored[0][2]
+    extracted_answer = _extract_best_qa_answer(cleaned_query, top_src, sources)
+    return extracted_answer, ranked_sources
 
     lines = [extracted_answer, "", "Sources:"]
     for i, src in enumerate(ranked_sources, start=1):
