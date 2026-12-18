@@ -448,8 +448,8 @@ export const Chat: React.FC<ChatProps> = ({
               value={input}
               onChange={(event) => setInput(event.target.value)}
               onKeyDown={handleKeyDown}
-              placeholder={uploading ? "Uploading document..." : placeholder}
-              disabled={uploading || isLoading}
+              placeholder={placeholder}
+              // disabled={uploading || isLoading}
               className="max-h-[150px] min-h-[42px] w-full resize-none bg-transparent px-3 py-2.5 text-sm leading-6 outline-none placeholder:text-zinc-400 disabled:opacity-50"
             />
 
