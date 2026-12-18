@@ -383,7 +383,7 @@ export const Chat: React.FC<ChatProps> = ({
                         const topSource = (message.sources ?? [])
                           .filter(
                             (s) =>
-                              typeof s.score === "number" && s.score >= 0.4,
+                              typeof s.score === "number" && s.score >= 0.6,
                           )
                           .reduce<
                             NonNullable<Message["sources"]>[number] | null

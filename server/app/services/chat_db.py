@@ -75,15 +75,21 @@ async def save_message(
     )
 
 
-async def get_chat_history(session_id: str) -> List[Dict[str, Any]]:
+async def get_chat_history(
+    session_id: str,
+    limit: int = 10,
+) -> List[Dict[str, Any]]:
     collection = db[_get_collection_name(session_id)]
 
-    cursor = collection.find(
-        {},
-        {"_id": 0}
-    ).sort("timestamp", 1)
+    cursor = (
+        collection.find({}, {"_id": 0})
+        .sort("timestamp", -1)
+        .limit(limit)
+    )
 
-    return await cursor.to_list(length=None)
+    messages = await cursor.to_list(length=limit)
+    messages.reverse()
+    return messages
 
 
 
