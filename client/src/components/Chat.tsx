@@ -546,7 +546,7 @@ export const Chat: React.FC<ChatProps> = ({
                         type="button"
                         aria-pressed={responseMode === mode}
                         onClick={() => setResponseMode(mode)}
-                        className={`rounded-[9px] px-2.5 py-1.5 text-[11px] font-medium transition ${
+                        className={`rounded-[9px] px-2.5 py-1.5 text-[11px] cursor-pointer font-medium transition ${
                           responseMode === mode
                             ? "bg-white text-zinc-900 shadow-sm ring-1 ring-zinc-200/70 dark:bg-zinc-700 dark:text-white dark:ring-zinc-600"
                             : "text-zinc-500 hover:text-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-100"
