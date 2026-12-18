@@ -136,7 +136,6 @@ async def ask_question(
                 query,
                 top_k,
                 past_messages,
-                method,
             )
         elif method == "rule_based":
             answer, sources = await run_in_threadpool(
