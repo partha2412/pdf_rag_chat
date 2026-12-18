@@ -7,6 +7,7 @@ from app.schemas import QueryResponse, UploadResponse
 from app.services.pdf_to_text import extract_pdf_to_string
 from app.services.vector_db import store_pdf_chunks
 from app.services.rag_engine import generate_answer
+from app.services.rule_based import generate_rule_based_answer
 from app.services.chunk_text import create_chunks
 from app.services.vector_db import list_stored_files
 from app.services.vector_db import delete_pdf
@@ -129,13 +130,23 @@ async def ask_question(
         )
 
         # 3. Generate response using previous conversation
-        answer, sources = await run_in_threadpool(
-            generate_answer,
-            query,
-            top_k,
-            past_messages,
-            method,
-        )
+        if method == "llm":
+            answer, sources = await run_in_threadpool(
+                generate_answer,
+                query,
+                top_k,
+                past_messages,
+                method,
+            )
+        elif method == "rule_based":
+            answer, sources = await run_in_threadpool(
+                generate_rule_based_answer,
+                query,
+                top_k,
+                past_messages,
+            )
+        else:
+            raise HTTPException(status_code=400, detail=f"Unsupported method: {method}")
 
         # 4. Save assistant response
         await save_message(
