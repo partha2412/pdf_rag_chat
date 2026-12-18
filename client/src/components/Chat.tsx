@@ -7,7 +7,10 @@ import { BsPaperclip } from "react-icons/bs";
 interface ChatProps {
   messages: Message[];
   onMessagesChange: (messages: Message[]) => void;
-  onSendMessage?: (text: string, mode: ResponseMode) => Promise<string> | string;
+  onSendMessage?: (
+    text: string,
+    mode: ResponseMode,
+  ) => Promise<{ answer: string; sources?: Message["sources"] }> | { answer: string; sources?: Message["sources"] };
   onNewChat?: () => void;
   onToggleSidebar?: () => void;
   placeholder?: string;
@@ -20,24 +23,6 @@ type Toast = {
 } | null;
 
 export type ResponseMode = "ai" | "rule";
-
-const suggestions = [
-  {
-    title: "Understand a concept",
-    description: "Explain complex topics in simple words.",
-    prompt: "Explain a complex concept simply.",
-  },
-  {
-    title: "Debug my code",
-    description: "Find errors and suggest improvements.",
-    prompt: "Help me debug a piece of code.",
-  },
-  {
-    title: "Analyze a document",
-    description: "Ask questions about your uploaded PDF.",
-    prompt: "Summarize the uploaded PDF.",
-  },
-];
 
 export const Chat: React.FC<ChatProps> = ({
   messages,
@@ -188,11 +173,15 @@ export const Chat: React.FC<ChatProps> = ({
 
     try {
       const reply = await onSendMessage(text, responseMode);
+      const response = typeof reply === "string"
+        ? { answer: reply, sources: undefined }
+        : reply;
 
       const assistantMessage: Message = {
         id: getNextId(),
         role: "assistant",
-        content: reply,
+        content: response.answer,
+        sources: response.sources,
         timestamp: new Date().toISOString(),
       };
 

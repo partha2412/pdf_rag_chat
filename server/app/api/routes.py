@@ -1,7 +1,7 @@
 import shutil
 from pathlib import Path
 from typing import Literal, Optional
-from fastapi import APIRouter, UploadFile, File, HTTPException
+from fastapi import APIRouter, UploadFile, File, HTTPException, Query
 from starlette.concurrency import run_in_threadpool
 from app.schemas import QueryResponse, UploadResponse
 from app.services.pdf_to_text import extract_pdf_to_string
@@ -110,7 +110,7 @@ async def remove_chat(session_id: str):
 async def ask_question(
     query: str,
     session_id: Optional[str] = None,
-    top_k: int = 5,
+    top_k: int = Query(default=5, ge=1, le=20),
     method: Literal["llm", "rule_based"] = "llm",
 ):
     if not query.strip():
@@ -146,6 +146,8 @@ async def ask_question(
             )
         else:
             raise HTTPException(status_code=400, detail=f"Unsupported method: {method}")
+
+        sources = sources[:top_k]
 
         # 4. Save assistant response
         await save_message(

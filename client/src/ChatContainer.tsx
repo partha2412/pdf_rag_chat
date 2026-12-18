@@ -130,7 +130,7 @@ const ChatContainer = () => {
   const handleSend = async (
     message: string,
     mode: ResponseMode,
-  ): Promise<string> => {
+  ): Promise<{ answer: string; sources: import("./types/chat").SourceChunk[] }> => {
     const sessionId = activeSessionIdRef.current;
 
     if (!sessionId) {
@@ -138,8 +138,12 @@ const ChatContainer = () => {
     }
 
     const method: AnswerMethod = mode === "ai" ? "llm" : "rule_based";
-    const data = await askQuestion(message, sessionId, 50, method);
-    return data.answer;
+    const topK = 5;
+    const data = await askQuestion(message, sessionId, topK, method);
+    return {
+      answer: data.answer,
+      sources: (data.sources ?? []).slice(0, topK),
+    };
   };
 
   // Update messages

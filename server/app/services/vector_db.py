@@ -218,6 +218,7 @@ def search_pdf_chunks(query: str, top_k: int = 5) -> Dict[str, Any]:
     Searches across all stored PDFs by semantic similarity.
     Takes only `query` and `top_k`, returning matched results and formatted LLM context.
     """
+    top_k = max(1, min(top_k, 20))
     client = _get_client()
 
     if not client.collection_exists(COLLECTION_NAME):

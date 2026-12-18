@@ -38,7 +38,7 @@ def generate_answer(
             text=item["content"],
             score=item.get("score"),
         )
-        for item in retrieved
+        for item in retrieved[:max(1, min(top_k, 20))]
     ]
 
     messages: List[Dict[str, str]] = [
