@@ -30,11 +30,20 @@ async def ingest_pdf(file: UploadFile = File(...)):
     if not file.filename or not file.filename.lower().endswith(".pdf"):
         raise HTTPException(status_code=400, detail="Only PDF files are supported.")
 
-    file_path = UPLOAD_DIR / file.filename
-    file_size = file_path.stat().st_size
+    safe_filename = Path(file.filename).name
+    if (
+        not safe_filename
+        or safe_filename != file.filename
+        or "/" in file.filename
+        or "\\" in file.filename
+    ):
+        raise HTTPException(status_code=400, detail="Invalid PDF filename.")
+
+    file_path = UPLOAD_DIR / safe_filename
     try:
         with file_path.open("wb") as buffer:
             shutil.copyfileobj(file.file, buffer)
+        file_size = file_path.stat().st_size
 
         text = extract_pdf_to_string(str(file_path))
         chunks = create_chunks(raw_text=text)
