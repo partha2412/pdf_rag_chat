@@ -1,73 +1,131 @@
 import re
 
+
 def create_chunks(
     raw_text: str,
-    chunk_size: int = 800,
-    overlap: int = 150
+    chunk_size: int = 1200,
+    overlap: int = 240,
 ) -> list[dict]:
     if chunk_size <= 0:
         raise ValueError("chunk_size must be greater than zero.")
     if overlap < 0 or overlap >= chunk_size:
         raise ValueError("overlap must be non-negative and smaller than chunk_size.")
 
-    page_pattern = r"=====PAGE\s+(\d+)(?:\s*\(Split:\s*\w+\))?====="
-    parts = re.split(page_pattern, raw_text)
+    table_pattern = re.compile(
+        r"\[TABLE\s+\d+\].*?\[END TABLE\]",
+        flags=re.DOTALL | re.IGNORECASE,
+    )
+    page_pattern = re.compile(
+        r"=====PAGE\s+(\d+)(?:\s*\(Split:\s*\w+\))?====="
+    )
 
-    all_chunks = []
-
-    def word_window_chunks(text: str) -> list[str]:
+    def normalize(text: str) -> str:
         text = re.sub(r"[ \t]+", " ", text)
-        text = re.sub(r"\n{3,}", "\n\n", text).strip()
+        text = re.sub(r"\n{3,}", "\n\n", text)
+        return text.strip()
+
+    def split_prose(text: str) -> list[str]:
+        text = normalize(text)
         if not text:
             return []
 
-        chunks = []
-        start = 0
-        while start < len(text):
-            if len(text) - start <= chunk_size:
-                chunks.append(text[start:].strip())
-                break
-
-            end = start + chunk_size
-            if text[end] not in " \n":
-                previous_space = text.rfind(" ", start, end)
-                paragraph_break = text.rfind("\n", start, end)
-                end = max(previous_space, paragraph_break)
-            if end <= start:
-                end = start + chunk_size
-
-            chunk = text[start:end].strip()
-            if chunk:
-                chunks.append(chunk)
-
-            overlap_start = max(start, end - overlap)
-            if overlap_start > start:
-                previous_space = text.find(" ", overlap_start, end)
-                if previous_space != -1:
-                    overlap_start = previous_space + 1
-            start = overlap_start
-
-        return chunks
-
-    for i in range(1, len(parts), 2):
-        page_num = int(parts[i])
-        body = parts[i + 1]
-
-        clean_body = re.sub(r"--- (?:LEFT|RIGHT) SIDE ---", "", body)
-        clean_body = re.sub(r"\n{2,}", "\n", clean_body).strip()
-
-        for chunk_idx, sub_text in enumerate(word_window_chunks(clean_body), start=1):
-            if not sub_text:
+        blocks = re.split(r"\n\s*\n", text)
+        units = []
+        for block in blocks:
+            block = block.strip()
+            if not block:
+                continue
+            if len(block) <= chunk_size:
+                units.append(block)
                 continue
 
+            sentences = re.findall(
+                r".*?(?:[.!?](?:\s+|$)|\n+|$)",
+                block,
+                flags=re.DOTALL,
+            )
+            sentence_units = [sentence.strip() for sentence in sentences if sentence.strip()]
+            units.extend(sentence_units or [block])
+        return units
+
+    def make_units(body: str) -> list[str]:
+        body = normalize(body)
+        if not body:
+            return []
+
+        units = []
+        position = 0
+        for match in table_pattern.finditer(body):
+            prose = body[position:match.start()].strip()
+            units.extend(split_prose(prose))
+            units.append(normalize(match.group(0)))
+            position = match.end()
+
+        prose = body[position:].strip()
+        units.extend(split_prose(prose))
+        return units
+
+    def combine_units(units: list[str]) -> list[str]:
+        chunks = []
+        current = ""
+
+        for unit in units:
+            if not unit:
+                continue
+
+            if table_pattern.fullmatch(unit):
+                if current:
+                    chunks.append(current.strip())
+                    current = ""
+                chunks.append(unit)
+                continue
+
+            if len(unit) > chunk_size:
+                if current:
+                    chunks.append(current.strip())
+                    current = ""
+                for start in range(0, len(unit), chunk_size - overlap):
+                    part = unit[start:start + chunk_size].strip()
+                    if part:
+                        chunks.append(part)
+                continue
+
+            separator = "\n\n" if current else ""
+            candidate = f"{current}{separator}{unit}"
+            if len(candidate) <= chunk_size:
+                current = candidate
+            else:
+                if current:
+                    chunks.append(current.strip())
+                current = unit
+
+        if current:
+            chunks.append(current.strip())
+
+        # Remove exact duplicate chunks caused by repeated extraction regions.
+        unique_chunks = []
+        seen = set()
+        for chunk in chunks:
+            key = re.sub(r"\s+", " ", chunk).strip()
+            if key not in seen:
+                seen.add(key)
+                unique_chunks.append(chunk)
+        return unique_chunks
+
+    all_chunks = []
+    parts = page_pattern.split(raw_text)
+
+    for index in range(1, len(parts), 2):
+        page_num = int(parts[index])
+        body = parts[index + 1]
+
+        page_chunks = combine_units(make_units(body))
+        for chunk_idx, content in enumerate(page_chunks, start=1):
             all_chunks.append({
                 "chunk_id": f"page_{page_num}_part_{chunk_idx}",
                 "page": page_num,
                 "part": chunk_idx,
-                "content": sub_text
+                "content": content,
             })
 
     return all_chunks
-
-# Example usage:
-# chunks = chunk_pages_into_subchunks(raw_text, chunk_size=400, overlap=50)

@@ -46,7 +46,64 @@ def generate_answer(
     ]
 
     if method == "rule_based":
-        return context_text or FALLBACK_ANSWER, sources
+        if not context_text:
+            return FALLBACK_ANSWER, sources
+
+        chunks_by_location: Dict[str, List[Dict[str, Any]]] = {}
+        for item in retrieved:
+            key = str(item.get("file_name", "Unknown"))
+            chunks_by_location.setdefault(key, []).append(item)
+
+        rule_blocks = []
+        for file_name in sorted(chunks_by_location):
+            file_chunks = chunks_by_location[file_name]
+            file_chunks.sort(
+                key=lambda item: (
+                    item.get("page") if item.get("page") is not None else 0,
+                    item.get("part") if item.get("part") is not None else 0,
+                )
+            )
+
+            previous_text = ""
+            previous_location = None
+            for item in file_chunks:
+                text = str(item.get("content", "")).strip()
+                if not text:
+                    continue
+
+                normalized = " ".join(text.split())
+                location = (item.get("page"), item.get("part"))
+                if (
+                    previous_location is not None
+                    and location[0] == previous_location[0]
+                    and normalized == " ".join(previous_text.split())
+                ):
+                    continue
+
+                if previous_location is not None and location[0] == previous_location[0]:
+                    previous_normalized = " ".join(previous_text.split())
+                    current_normalized = " ".join(text.split())
+                    longest_overlap = min(500, len(previous_normalized), len(current_normalized))
+                    overlap_removed = False
+                    for length in range(longest_overlap, 30, -1):
+                        if previous_normalized.endswith(current_normalized[:length]):
+                            text = current_normalized[length:].strip()
+                            overlap_removed = bool(text)
+                            break
+                    if overlap_removed:
+                        text = text.strip()
+                    elif not text:
+                        continue
+
+                page_num = item.get("page")
+                page_label = f"Page {page_num}" if page_num is not None else "Page N/A"
+                rule_blocks.append(
+                    f"[Source: {file_name} | {page_label}]\n{text}"
+                )
+                previous_text = text
+                previous_location = location
+
+        return "\n\n---\n\n".join(rule_blocks) or FALLBACK_ANSWER, sources
 
     messages: List[Dict[str, str]] = [
         {"role": "system", "content": SYSTEM_PROMPT}
